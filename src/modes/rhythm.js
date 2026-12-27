@@ -9,6 +9,7 @@ import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, off
 import { audioReady, audioNow, clickAt, playEventsAt, stopAll, sfx } from '../render/audio.js';
 import { staffSVG, glyphPath, STAFF, COLOR } from '../render/staff.js';
 import { breakdown, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
+import { reviewMisses } from './quiz.js';
 import { readShared } from './share.js';
 import { makeRhythmEngine, WINDOWS } from '../core/rhythmEngine.js';
 
@@ -307,6 +308,7 @@ export function mountRhythm(root, { game, gen, life, query }) {
       ],
       body: [note ? h('p', { class: 'notice' }, note) : null, breakdown(gen, { ...gs, clefs: [gs.clefs[0]] }, log, g.naming)].filter(Boolean),
       primary: ['もう一度', () => run(newSeed())],
+      review: reviewMisses({ root, life, gen, gs: { ...gs, clefs: [gs.clefs[0]] }, log }),
       secondary: [['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
       foot: [h('span', {}, `自己ベスト: ${rec == null ? '—' : `${rec}%`}`), shareButton(game, gs, ms, seed)],
     });

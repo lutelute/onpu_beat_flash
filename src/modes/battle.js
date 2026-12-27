@@ -16,6 +16,7 @@ import { audioReady, playEvents, stopAll, sfx } from '../render/audio.js';
 import { makeBattle, SPEEDS, stageParams } from '../core/battleEngine.js';
 import { makeBattleView } from '../render/battleCanvas.js';
 import { breakdown, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
+import { reviewMisses } from './quiz.js';
 import { readShared } from './share.js';
 import { makeBattleHud } from '../ui/battleHud.js';
 import { toast } from '../ui/toast.js';
@@ -500,6 +501,7 @@ export function mountBattle(root, { game, gen, life, query }) {
         breakdown(gen, gs, log.map((r) => ({ q: r.q, id: r.id, ok: r.ok, ms: r.ms ?? 0 })), g.naming),
       ].filter(Boolean),
       primary: ['もう一度（新しい展開）', () => run(newSeed())],
+      review: reviewMisses({ root, life, gen, gs: ms.course === 'grow' ? allGs() : gs, log }),
       secondary: [['同じ展開で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
       foot: [h('span', {}, `ハイスコア: ${rec == null ? '—' : rec.toLocaleString()}`), shareButton(game, gs, ms, seed)],
     });

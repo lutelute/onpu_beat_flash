@@ -8,6 +8,8 @@ import { playEvents, stopAll, sfx } from '../render/audio.js';
 import { COLOR } from '../render/staff.js';
 import { promptSVG, breakdown, summary, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
 import { icon } from '../ui/icons.js';
+import { roundClock } from '../core/roundClock.js';
+import { missedQuestions, reviewDeck } from '../core/review.js';
 import { readShared } from './share.js';
 
 export const LENGTHS = {
@@ -81,176 +83,13 @@ export function mountQuiz(root, { game, gen, life, query }) {
   // ---------------- 出題 ----------------
   // weights: 「同じ問題でもう一度」のときは前回の重みの写しを使う（同じ並びになる）
   function run(seed, weights = snapshotWeights(gen, gs)) {
-    const L = life.child();
-    phase('run');
-    const g = globalSettings();
-    const space = spaceOf(gen, gs);
-    const len = LENGTHS[ms.length];
     const rng = makeRng(seed);
-    const log = [];
     let prev = null;
-    let q = null;
-    let t0 = 0;
-    let state = 'wait'; // ask → 答え待ち / shown → 答え合わせ中 / done
-    let advanceTimer = 0;
-    let asked = 0; // 出した問題の数（いま何問目か）
-    const startAt = performance.now();
-
-    const progress = h('div', { class: 'progress' });
-    // 上の細い棒：時間の部は残り時間、問題数の部は進み具合
-    const bar = h('div', { class: len.sec ? 'timebar' : 'pbar' }, h('span'));
-    const score = h('div', { class: 'scoreline' });
-    const stage = h('div', { class: 'stage' });
-    const reveal = h('div', { class: 'reveal', 'aria-live': 'polite' });
-    const controls = h('div', { class: 'controls' });
-    const pad = makePad(gen.answerPad(gs), { naming: g.naming, keyHints: g.keyHints, onAnswer: answer });
-
-    root.replaceChildren(...[
-      h('div', { class: 'runbar' }, progress, score, h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
-      len.sec || len.count ? bar : null,
-      stage, reveal, pad.el, controls,
-    ].filter(Boolean));
-
-    const updateTop = () => {
-      const ok = log.filter((r) => r.ok).length;
-      score.innerHTML = `<b class="ok">○ ${ok}</b>　<b class="ng">× ${log.length - ok}</b>`;
-      if (len.count) {
-        progress.textContent = `${asked} / ${len.count}`;
-        bar.firstChild.style.width = `${(100 * log.length) / len.count}%`;
-      }
-      else if (!len.sec) progress.textContent = `${asked}問目`;
-    };
-
-    if (len.sec) {
-      const tick = () => {
-        if (!L.alive || state === 'done') return;
-        const left = Math.max(0, len.sec * 1000 - (performance.now() - startAt));
-        progress.textContent = `残り ${Math.ceil(left / 1000)}秒`;
-        bar.firstChild.style.width = `${(100 * left) / (len.sec * 1000)}%`;
-        if (left <= 0) finish(true);
-        else requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    }
-
-    const play = () => {
-      if (q?.prompt.type !== 'audio') return;
-      stopAll();
-      stage.classList.remove('playing');
-      void stage.offsetWidth;
-      stage.classList.add('playing');
-      const dur = playEvents(q.prompt.events);
-      L.timeout(() => stage.classList.remove('playing'), dur * 1000);
-    };
-
-    // 聞き直しのボタンは押したらフォーカスを外す（そのあとの Enter・Space が「次へ」「聞く」になるように）
-    const playAndBlur = (e) => {
-      e?.currentTarget?.blur?.();
-      play();
-    };
-
-    function next() {
-      L.clear(advanceTimer);
-      if (len.count && log.length >= len.count) return finish(true);
-      stopAll();
-      q = gen.make(gs, { rng, prev, weight: weightFn(weights) });
-      prev = q;
-      asked++;
-      pad.clear();
-      pad.setEnabled(true);
-      reveal.replaceChildren();
-      reveal.className = 'reveal';
-      controls.replaceChildren();
-      stage.className = `stage ${q.prompt.type}`;
-      if (q.prompt.type === 'staff') {
-        stage.innerHTML = promptSVG(q);
-      } else {
-        stage.replaceChildren(h('button', { class: 'listen', onclick: playAndBlur, 'aria-label': 'もう一度聞く' },
-          h('span', { class: 'ring' }), h('span', { html: icon('play') }), h('span', { class: 'txt' }, 'もう一度聞く'), h('kbd', {}, 'Space')));
-        L.timeout(play, 250);
-      }
-      updateTop();
-      state = 'ask';
-      t0 = performance.now();
-    }
-
-    function answer(id) {
-      if (state !== 'ask') return;
-      state = 'shown';
-      const ok = id === q.answer;
-      const dt = performance.now() - t0;
-      recordAnswer(space, q.key, { ok, ms: dt, given: id });
-      log.push({ q, id, ok, ms: dt });
-      pad.mark(id, ok ? 'ok' : 'ng');
-      if (!ok) pad.mark(q.answer, 'ok');
-      pad.setEnabled(false);
-      stage.classList.add(ok ? 'is-ok' : 'is-ng');
-      if (q.prompt.type === 'staff') {
-        stage.innerHTML = promptSVG(q, ok ? COLOR.ok : COLOR.ng);
-        if (g.sound) {
-          stopAll();
-          playEvents(q.sound);
-          if (!ok) sfx('ng');
-        }
-      }
-      // 判定の文：大きく正解、小さくあなたの答え
-      reveal.className = `reveal ${ok ? 'ok' : 'ng'}`;
-      reveal.replaceChildren(...[
-        h('span', { class: 'r-main' }, `${ok ? '✓' : '×'} ${q.reveal(g.naming)}`),
-        ok ? null : h('span', { class: 'r-sub' }, `あなたの答え: ${gen.answerLabel(id, gs, g.naming)}`),
-      ].filter(Boolean)); // replaceChildren は null を「null」という文字にしてしまうので除く
-      updateTop();
-
-      if (ms.feedback === 'fast') {
-        advanceTimer = L.timeout(next, ok ? 160 : 1100);
-        return;
-      }
-      // 止まって確かめる：音の問題なら聞き比べられる
-      const btns = [];
-      if (q.prompt.type === 'audio') {
-        btns.push(h('button', { class: 'btn', onclick: playAndBlur }, '正解を聞く'));
-        if (!ok && q.compare) btns.push(h('button', { class: 'btn', onclick: (e) => { e.currentTarget.blur(); stopAll(); playEvents(q.compare(id)); } }, `「${gen.answerLabel(id, gs, g.naming)}」を聞く`));
-      }
-      btns.push(h('button', { class: 'btn primary', onclick: next }, '次へ', h('kbd', {}, 'Enter')));
-      controls.replaceChildren(...btns);
-      if (ok) advanceTimer = L.timeout(next, 1400);
-    }
-
-    // done: 最後まで（時間切れ・全問）やったか。途中でやめた回は記録にしない
-    function finish(done) {
-      if (state === 'done') return;
-      state = 'done';
-      stopAll();
-      L.end();
-      result(log, seed, { done, weights });
-    }
-
-    L.on(window, 'keydown', (e) => {
-      if (typingInField(e)) return;
-      if (e.key === 'Escape') return finish(false);
-      if ((e.key === ' ' || e.key === 'Enter') && (onControl(e) || e.repeat)) return; // ボタンなどの上ではその部品に任せる
-      if (e.key === ' ' && q?.prompt.type === 'audio') {
-        e.preventDefault();
-        return play();
-      }
-      if (e.key === 'Enter' && state === 'shown') {
-        e.preventDefault();
-        return next();
-      }
-      if (state === 'ask' && pad.handleKey(e)) e.preventDefault();
+    questionRound({
+      root, life, gen, gs, len: LENGTHS[ms.length], feedback: ms.feedback,
+      make: () => (prev = gen.make(gs, { rng, prev, weight: weightFn(weights) })),
+      onFinish: (log, done) => result(log, seed, { done, weights }),
     });
-
-    // 聞き取りの答えは鳴った高さで比べる（gen.sounding）。譜読みは楽譜に書く高さ（ギターは鳴る音の 1 オクターブ上）
-    onMidiNote(L, (m, sounding) => state === 'ask' && pad.handleMidi(gen.sounding ? sounding : m));
-    // コード聞き取り：楽器（マイク）や MIDI 鍵盤で和音を弾いて答えられる。弾いた和音の種類が答え
-    // （同じ音の組み合わせになる読みが出す種類の中にあれば、それで答える。出す種類の中から選ぶ）
-    if (gen.id === 'chord') {
-      onChord(L, (c) => {
-        if (state !== 'ask') return;
-        answer(c.alts.includes(q.answer) ? q.answer : c.quality);
-      }, { allow: gs.set });
-    }
-    next();
   }
 
   // ---------------- 結果 ----------------
@@ -280,6 +119,7 @@ export function mountQuiz(root, { game, gen, life, query }) {
         s.avg != null ? ['正解までの平均', fmtSec(s.avg)] : null,
         ['まちがい', `${s.ng}`, 'dim'],
       ] : null,
+      review: reviewMisses({ root, life, gen, gs, log }),
       body: [breakdown(gen, gs, log, g.naming)],
       primary: ['もう一度', () => run(newSeed())],
       secondary: [['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
@@ -289,4 +129,269 @@ export function mountQuiz(root, { game, gen, life, query }) {
       ],
     });
   }
+}
+
+// 本番と復習で出題・判定・入力・音の再生を共通にする。
+function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, deck }) {
+  const L = life.child();
+  phase('run');
+  const g = globalSettings();
+  const space = spaceOf(gen, gs);
+  const log = [];
+  let q = null;
+  let t0 = 0;
+  let state = 'wait'; // ask → 答え待ち / shown → 答え合わせ中 / done
+  let advanceTimer = 0;
+  let playTimer = 0;
+  let ringTimer = 0;
+  let asked = 0; // 出した問題の数（いま何問目か）
+  const clock = roundClock();
+
+  const progress = h('div', { class: 'progress' });
+  // 上の細い棒：時間の部は残り時間、問題数の部は進み具合
+  const bar = h('div', { class: len.sec ? 'timebar' : 'pbar' }, h('span'));
+  const score = h('div', { class: 'scoreline' });
+  const stage = h('div', { class: 'stage' });
+  const reveal = h('div', { class: 'reveal', 'aria-live': 'polite' });
+  const controls = h('div', { class: 'controls' });
+  const pad = makePad(gen.answerPad(gs), { naming: g.naming, keyHints: g.keyHints, onAnswer: answer });
+
+  const resumeButton = h('button', { class: 'btn primary', onclick: resume }, 'つづける');
+  const pauseNote = h('p');
+  const pauseBox = h('div', { class: 'quiz-break', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': '休憩中' },
+    h('div', { class: 'card' }, h('h2', {}, '休憩中'), pauseNote, resumeButton,
+      h('button', { class: 'btn ghost', onclick: () => finish(false) }, 'ここまでの結果を見る')));
+  const pauseButton = h('button', { class: 'btn small quiz-pause', onclick: pause, title: '一時停止' }, 'Ⅱ 休憩');
+  root.replaceChildren(...[
+    h('div', { class: 'runbar quiz-bar' }, progress, score,
+      h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc')), pauseButton),
+    deck ? h('div', { class: 'review-track' },
+      h('span', {}, '1問ずつ、2回正解でクリア'), bar, h('small', {}, '成績には含めません')) : len.sec || len.count ? bar : null,
+    stage, reveal, pad.el, controls, pauseBox,
+  ].filter(Boolean));
+
+  const updateTop = () => {
+    if (deck) {
+      progress.textContent = '復習 ' + deck.cleared + ' / ' + len.total;
+      score.textContent = state === 'shown' ? (log.at(-1).ok ? '正解！' : 'もう一度') : 'この問題 ' + deck.hits + ' / 2';
+      bar.firstChild.style.width = (100 * deck.cleared / len.total) + '%';
+      return;
+    }
+    const ok = log.filter((r) => r.ok).length;
+    score.innerHTML = `<b class="ok">○ ${ok}</b>　<b class="ng">× ${log.length - ok}</b>`;
+    if (len.count) {
+      progress.textContent = `${asked} / ${len.count}`;
+      bar.firstChild.style.width = `${(100 * log.length) / len.count}%`;
+    }
+    else if (!len.sec) progress.textContent = `${asked}問目`;
+  };
+
+  let frame = 0;
+  function tick() {
+    if (clock.paused || !L.alive || state === 'done') return;
+    const left = Math.max(0, len.sec * 1000 - clock.elapsed());
+    progress.textContent = `残り ${Math.ceil(left / 1000)}秒`;
+    bar.firstChild.style.width = `${(100 * left) / (len.sec * 1000)}%`;
+    if (left <= 0) finish(true);
+    else frame = requestAnimationFrame(tick);
+  }
+  if (len.sec) {
+    frame = requestAnimationFrame(tick);
+    L.signal.addEventListener('abort', () => cancelAnimationFrame(frame), { once: true });
+  }
+
+  function pause() {
+    if (clock.paused || state === 'done' || !L.alive) return;
+    if (len.sec && clock.elapsed() >= len.sec * 1000) return finish(true);
+    clock.pause();
+    cancelAnimationFrame(frame);
+    L.clear(playTimer);
+    L.clear(ringTimer);
+    L.clear(advanceTimer);
+    stopAll();
+    stage.classList.remove('playing');
+    pauseNote.textContent = q?.prompt.type === 'audio' && state === 'ask'
+      ? '再開すると、同じ問題の音をもう一度流します。' : '休んでいる時間は記録に入りません。';
+    for (const el of root.children) if (el !== pauseBox) el.inert = true;
+    pauseBox.hidden = false;
+    resumeButton.focus();
+  }
+  function resume() {
+    if (!clock.paused || !L.alive || document.hidden) return;
+    for (const el of root.children) if (el !== pauseBox) el.inert = false;
+    pauseBox.hidden = true;
+    resumeButton.blur();
+    clock.resume();
+    if (state === 'ask' && q.prompt.type === 'audio') play();
+    const delay = clock.untilNext();
+    if (delay !== null) advanceTimer = L.timeout(next, delay);
+    if (len.sec) frame = requestAnimationFrame(tick);
+  }
+  function advanceIn(ms) {
+    clock.advanceIn(ms);
+    advanceTimer = L.timeout(next, ms);
+  }
+  L.on(document, 'visibilitychange', () => { if (document.hidden) pause(); });
+  L.on(window, 'blur', pause);
+
+  const play = () => {
+    if (clock.paused || q?.prompt.type !== 'audio') return;
+    stopAll();
+    L.clear(playTimer);
+    L.clear(ringTimer);
+    stage.classList.remove('playing');
+    void stage.offsetWidth;
+    stage.classList.add('playing');
+    const dur = playEvents(q.prompt.events);
+    ringTimer = L.timeout(() => stage.classList.remove('playing'), dur * 1000);
+  };
+
+  // 聞き直しのボタンは押したらフォーカスを外す（そのあとの Enter・Space が「次へ」「聞く」になるように）
+  const playAndBlur = (e) => {
+    e?.currentTarget?.blur?.();
+    play();
+  };
+
+  function next() {
+    if (clock.paused || state === 'done' || !L.alive) return;
+    clock.advanceIn(null);
+    L.clear(advanceTimer);
+    L.clear(playTimer);
+    L.clear(ringTimer);
+    if ((len.count && log.length >= len.count) || (deck && !deck.current)) return finish(true);
+    stopAll();
+    q = make();
+    asked++;
+    pad.clear();
+    pad.setEnabled(true);
+    reveal.replaceChildren();
+    reveal.className = 'reveal';
+    controls.replaceChildren();
+    stage.className = `stage ${q.prompt.type}`;
+    if (q.prompt.type === 'staff') {
+      stage.innerHTML = promptSVG(q);
+    } else {
+      stage.replaceChildren(h('button', { class: 'listen', onclick: playAndBlur, 'aria-label': 'もう一度聞く' },
+        h('span', { class: 'ring' }), h('span', { html: icon('play') }), h('span', { class: 'txt' }, 'もう一度聞く'), h('kbd', {}, 'Space')));
+      playTimer = L.timeout(play, 250);
+    }
+    state = 'ask';
+    updateTop();
+    t0 = clock.elapsed();
+  }
+
+  function answer(id) {
+    if (clock.paused || state !== 'ask') return;
+    if (len.sec && clock.elapsed() >= len.sec * 1000) return finish(true);
+    L.clear(playTimer);
+    state = 'shown';
+    const ok = id === q.answer;
+    const dt = clock.elapsed() - t0;
+    if (deck) deck.answer(ok);
+    else recordAnswer(space, q.key, { ok, ms: dt, given: id });
+    log.push({ q, id, ok, ms: dt });
+    pad.mark(id, ok ? 'ok' : 'ng');
+    if (!ok) pad.mark(q.answer, 'ok');
+    pad.setEnabled(false);
+    stage.classList.add(ok ? 'is-ok' : 'is-ng');
+    if (q.prompt.type === 'staff') {
+      stage.innerHTML = promptSVG(q, ok ? COLOR.ok : COLOR.ng);
+      if (g.sound) {
+        stopAll();
+        playEvents(q.sound);
+        if (!ok) sfx('ng');
+      }
+    }
+    // 判定の文：大きく正解、小さくあなたの答え
+    reveal.className = `reveal ${ok ? 'ok' : 'ng'}`;
+    reveal.replaceChildren(...[
+      h('span', { class: 'r-main' }, `${ok ? '✓' : '×'} ${q.reveal(g.naming)}`),
+      ok ? null : h('span', { class: 'r-sub' }, `あなたの答え: ${gen.answerLabel(id, gs, g.naming)}`),
+    ].filter(Boolean)); // replaceChildren は null を「null」という文字にしてしまうので除く
+    updateTop();
+
+    if (feedback === 'fast') {
+      advanceIn(ok ? 160 : 1100);
+      return;
+    }
+    // 止まって確かめる：音の問題なら聞き比べられる
+    const btns = [];
+    if (q.prompt.type === 'audio') {
+      btns.push(h('button', { class: 'btn', onclick: playAndBlur }, '正解を聞く'));
+      if (!ok && q.compare) btns.push(h('button', { class: 'btn', onclick: (e) => { e.currentTarget.blur(); stopAll(); playEvents(q.compare(id)); } }, `「${gen.answerLabel(id, gs, g.naming)}」を聞く`));
+    }
+    btns.push(h('button', { class: 'btn primary', onclick: next }, deck && !deck.current ? '復習の結果へ' : '次へ', h('kbd', {}, 'Enter')));
+    controls.replaceChildren(...btns);
+    if (ok) advanceIn(1400);
+  }
+
+  // done: 最後まで（時間切れ・全問）やったか。途中でやめた回は記録にしない
+  function finish(done) {
+    if (state === 'done') return;
+    state = 'done';
+    stopAll();
+    L.end();
+    onFinish(log, done);
+  }
+
+  L.on(window, 'keydown', (e) => {
+    if (typingInField(e) || e.isComposing) return;
+    if (clock.paused) {
+      if (!e.repeat && (e.key === 'Escape' || (e.key === 'Enter' && !onControl(e)))) {
+        e.preventDefault();
+        resume();
+      }
+      return;
+    }
+    if (e.key === 'Escape' && !e.repeat) return finish(false);
+    if ((e.key === ' ' || e.key === 'Enter') && (onControl(e) || e.repeat)) return; // ボタンなどの上ではその部品に任せる
+    if (e.key === ' ' && q?.prompt.type === 'audio') {
+      e.preventDefault();
+      return play();
+    }
+    if (e.key === 'Enter' && state === 'shown') {
+      e.preventDefault();
+      return next();
+    }
+    if (state === 'ask' && !e.repeat && pad.handleKey(e)) e.preventDefault();
+  });
+
+  // 聞き取りの答えは鳴った高さで比べる（gen.sounding）。譜読みは楽譜に書く高さ（ギターは鳴る音の 1 オクターブ上）
+  onMidiNote(L, (m, sounding) => !clock.paused && state === 'ask' && pad.handleMidi(gen.sounding ? sounding : m));
+  // コード聞き取り：楽器（マイク）や MIDI 鍵盤で和音を弾いて答えられる。弾いた和音の種類が答え
+  // （同じ音の組み合わせになる読みが出す種類の中にあれば、それで答える。出す種類の中から選ぶ）
+  if (gen.id === 'chord') {
+    onChord(L, (c) => {
+      if (clock.paused || state !== 'ask') return;
+      answer(c.alts.includes(q.answer) ? q.answer : c.quality);
+    }, { allow: gs.set });
+  }
+  next();
+}
+
+export function reviewMisses({ root, life, gen, gs, log }) {
+  const missed = missedQuestions(log);
+  if (!missed.length) return null;
+  function start(questions, back) {
+    const deck = reviewDeck(questions);
+    questionRound({
+      root, life, gen, gs, deck, len: { total: questions.length }, feedback: 'study',
+      make: () => deck.current,
+      onFinish: (answers) => {
+        const rest = deck.remaining;
+        const pass = !rest.length;
+        resultScreen({
+          root, L: life.child(), pass,
+          title: pass ? '復習クリア！' : '復習の結果',
+          sub: questions.length + '問のうち ' + deck.cleared + '問で、2回正解しました。',
+          tiles: [['クリア', deck.cleared, 'ok'], ['あと', rest.length], ['答えた回数', answers.length]],
+          primary: pass ? ['元の結果へ', back] : ['残りの ' + rest.length + '問を復習', () => start(rest, back)],
+          secondary: pass ? [] : [['元の結果へ', back]],
+          body: [breakdown(gen, gs, answers, globalSettings().naming)],
+          foot: [h('span', {}, '復習は1問につき最大3回。成績・自己ベストには含めません。')],
+        });
+      },
+    });
+  }
+  return { life, count: missed.length, open: (back) => start(missed, back) };
 }

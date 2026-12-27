@@ -790,3 +790,41 @@ body[data-phase='run'] .stage-wrap.battle { flex: 1 1 auto; margin-block: 0; min
 .si-cover { text-align: right; font-size: 12px; color: var(--sub); }
 .si-row.none .si-val { font-size: 12px; color: var(--sub); font-weight: 500; }
 body[data-phase='run'] main:has(> .sing-stage) { max-width: 1000px; }
+
+/* 直前の問題をそのまま使う、時間制限のない復習 */
+.result-actions .review-start {
+  color: var(--t-quick); background: var(--t-quick-soft); border-color: transparent;
+  justify-content: space-between; padding: 12px 18px; flex-wrap: wrap; gap: 4px;
+}
+.review-start small { font-size: 13px; font-weight: 600; }
+.review-track {
+  display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; align-items: center;
+  color: var(--t-quick); font-size: 14px; font-weight: 700;
+}
+.review-track small { font-weight: 500; color: var(--sub); grid-area: 1 / 2; }
+.review-track .pbar { grid-column: 1 / -1; }
+.review-track .pbar span { background: var(--t-quick); }
+@media (max-width: 360px) {
+  .review-track { font-size: 12px; gap: 4px; }
+  .runbar:has(+ .review-track) { font-size: 13px; gap: 4px; }
+}
+
+.quiz-bar { gap: 7px; }
+.quiz-bar .quiz-pause { order: 1; white-space: nowrap; }
+.quiz-break:not([hidden]) { position: fixed; inset: 0; z-index: 100; display: flex; background: var(--bg); padding: 20px; overflow: auto; }
+.quiz-break .card { width: min(380px, 100%); margin: auto; display: grid; gap: 15px; text-align: center; }
+.quiz-break .card p { color: var(--sub); font-size: 14px; }
+@media (max-width: 560px) {
+  .quiz-bar { flex-wrap: wrap; gap: 5px; font-size: 13px; }
+  .quiz-bar kbd { display: none; }
+  .quiz-bar .btn { padding-inline: 8px; min-width: 44px; }
+}
+
+.seq-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 10px; }
+.seq-controls label { font-size: 14px; cursor: pointer; padding: 8px 4px; }
+.seq-controls .btn[aria-pressed=true] { background: var(--ink); color: var(--surface); }
+.seq-status { font-size: 14px; font-weight: bold; }
+.seq-review .qcard.sounding { outline: 3px solid var(--accent); outline-offset: -3px; }
+.seq-number { display: inline-block; font-size: 12px; font-weight: bold; color: var(--sub); padding: 2px 10px; border-radius: 20px; }
+.sounding .seq-number { background: var(--ink); color: var(--surface); }
+.seq-review .play { width: 40px; height: 40px; flex-shrink: 0; }

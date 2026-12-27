@@ -8,6 +8,8 @@ import { playEvents, stopAll, sfx } from '../render/audio.js';
 import { staffSVG, COLOR } from '../render/staff.js';
 import { promptSVG, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
 import { icon } from '../ui/icons.js';
+import { reviewMisses } from './quiz.js';
+import { sequenceOrder, sequencePlayer } from '../core/sequenceReview.js';
 import { readShared } from './share.js';
 
 // 検定の級。n = 音の数、ms = 1 音を見せる時間
@@ -287,6 +289,7 @@ export function mountFlash(root, { game, gen, life, query }) {
     const space = spaceOf(gen, gs);
     const marks = qs.map((q, i) => given[i] === q.answer);
     qs.forEach((q, i) => recordAnswer(space, q.key, { ok: marks[i], given: given[i] ?? null }));
+    const review = reviewMisses({ root, life, gen, gs, log: qs.map((q, i) => ({ q, ok: marks[i] })) });
     const okN = marks.filter(Boolean).length;
     const all = okN === qs.length;
     const kentei = cfg.level != null;
@@ -294,14 +297,59 @@ export function mountFlash(root, { game, gen, life, query }) {
     if (kentei && all) newBest = offerRecord(kenteiKey(gen, gs, ms), cfg.level);
     if (g.sound) sfx(all ? (kentei ? 'fanfare' : 'ok') : 'ng');
 
-    const cards = qs.map((q, i) =>
-      h('figure', { class: `qcard ${marks[i] ? 'ok' : 'ng'}` },
-        h('div', { class: 'score', html: promptSVG(q, marks[i] ? COLOR.ok : COLOR.ng) }),
-        h('figcaption', {},
-          h('b', {}, q.reveal(g.naming),
-            h('button', { class: 'play', 'aria-label': '音を聞く', html: icon('play'), onclick: () => { stopAll(); playEvents(q.sound); } })),
-          marks[i] ? null : h('span', { class: 'yours' }, given[i] == null ? '（答えなし）' : `あなたの答え: ${gen.answerLabel(given[i], gs, g.naming)}`))));
-    const body = [h('h3', {}, '出た順'), h('div', { class: 'qcards' }, cards)];
+    const body = [screen => {
+      const status = h('span', { class: 'seq-status' });
+      const slow = h('input', { type: 'checkbox' });
+      const buttons = [];
+      const player = sequencePlayer({
+        schedule: (fn, ms) => screen.timeout(fn, ms), cancel: id => screen.clear(id),
+        onNote(i) {
+          cards.forEach((card, j) => card.classList.toggle('sounding', j === i));
+          status.textContent = (i + 1) + '音目　' + qs[i].reveal(g.naming);
+          stopAll();
+          playEvents(qs[i].sound);
+        },
+        onStop() {
+          stopAll();
+          cards.forEach(card => card.classList.remove('sounding'));
+          status.textContent = '';
+          for (const btn of buttons) {
+            btn.textContent = btn.dataset.label;
+            btn.setAttribute('aria-pressed', 'false');
+          }
+        },
+      });
+      const cards = qs.map((q, i) =>
+        h('figure', { class: `qcard ${marks[i] ? 'ok' : 'ng'}` },
+          h('span', { class: 'seq-number' }, (i + 1) + '音目'),
+          h('div', { class: 'score', html: promptSVG(q, marks[i] ? COLOR.ok : COLOR.ng) }),
+          h('figcaption', {},
+            h('b', {}, q.reveal(g.naming),
+              h('button', { class: 'play', 'aria-label': (i + 1) + '音目を聞く', html: icon('play'),
+                onclick: () => player.start([i], 900) })),
+            marks[i] ? null : h('span', { class: 'yours' }, given[i] == null ? '（答えなし）' : `あなたの答え: ${gen.answerLabel(given[i], gs, g.naming)}`))));
+      function listen(label, focus) {
+        const btn = h('button', { class: 'btn small', dataset: { label }, 'aria-pressed': 'false', onclick: () => {
+          if (btn.getAttribute('aria-pressed') === 'true') return player.stop();
+          player.start(sequenceOrder(marks, focus), slow.checked ? 1200 : 680);
+          btn.textContent = '■ 停止';
+          btn.setAttribute('aria-pressed', 'true');
+        } }, label);
+        buttons.push(btn);
+        return btn;
+      }
+      screen.signal.addEventListener('abort', player.stop, { once: true });
+      screen.on(document, 'visibilitychange', () => { if (document.hidden) player.stop(); });
+      screen.on(window, 'blur', player.stop);
+      screen.on(slow, 'change', () => {
+        const active = buttons.find(btn => btn.getAttribute('aria-pressed') === 'true');
+        if (active) { player.stop(); active.click(); }
+      });
+      return h('div', { class: 'seq-review' }, h('h3', {}, '出た順'),
+        h('div', { class: 'seq-controls' }, listen('▶ 全部聞く', false), all ? null : listen('▶ ミスの前後', true),
+          h('label', {}, slow, ' ゆっくり'), status),
+        h('div', { class: 'qcards' }, cards));
+    }];
     const top = LADDER.length - 1;
     const tl = [
       ['正解', `${okN} / ${qs.length}`, all ? 'ok' : ''],
@@ -319,7 +367,7 @@ export function mountFlash(root, { game, gen, life, query }) {
           ? (nextLv ? `次は ${nextLv.name}（${nextLv.n}音・1音${sec(nextLv.ms)}）` : 'いちばん上の段まで合格しました')
           : gaveUp ? '答えを見ました。この級をもう一度どうぞ' : `あと ${qs.length - okN}問で合格。全問正解で合格です`,
         badge: newBest ? '最高記録' : null,
-        tiles: tl, body,
+        tiles: tl, body, review,
         primary: all && cfg.level < top ? ['次の級へ', () => runLevel(cfg.level + 1)] : ['もう一度この級', () => runLevel(cfg.level)],
         secondary: [
           all && cfg.level >= top ? null : ['10級から', () => runLevel(0)],
@@ -335,7 +383,7 @@ export function mountFlash(root, { game, gen, life, query }) {
         sub: all
           ? (replays ? `もう一度見て全問正解。次は見直さずに` : `次は少し速くしてみましょう（1音${sec(faster)}）`)
           : gaveUp ? '答えを見ました。下で出た順を確かめられます' : 'まちがえた音は下で確かめられます',
-        tiles: tl, body,
+        tiles: tl, body, review,
         primary: ['もう一度', () => run(cfg, newSeed())],
         secondary: [
           all

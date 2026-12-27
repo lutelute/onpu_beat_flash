@@ -235,11 +235,13 @@ export function confetti() {
  * @param o.secondary [[文字, 関数], …] 同じ幅で横に並べる
  * @param o.foot      いちばん下の小さな行（共有など）
  */
-export function resultScreen({ root, L, pass, title, sub, badge, tiles: tl, line = [], body = [], primary, secondary = [], foot = [] }) {
+export function resultScreen(options) {
+  const { root, L, pass, title, sub, badge, tiles: tl, line = [], body = [], primary, secondary = [], foot = [], review } = options;
   phase('result');
   const go = (fn) => () => { L.end(); fn(); };
   // 並び：見出し → 主な数字 → 続ける操作 → 内訳（内訳が長くても、続けるボタンが画面の下に追いやられないように）
-  const details = body.filter(Boolean);
+  // 復習から戻ったときも、新しい画面の寿命で再生用のタイマーを管理する。
+  const details = body.filter(Boolean).map(item => typeof item === 'function' ? item(L) : item);
   const extra = line.filter(Boolean);
   root.replaceChildren(
     h('section', { class: `card result${pass ? ' pass' : ''}` },
@@ -251,11 +253,14 @@ export function resultScreen({ root, L, pass, title, sub, badge, tiles: tl, line
       extra.length ? h('p', { class: 'result-line' }, extra.map(([k, v, cls]) => h('span', { dataset: { k }, class: cls || '' }, `${k} `, h('b', {}, v)))) : null),
     h('div', { class: 'result-actions' },
       h('button', { class: 'btn primary big block', onclick: go(primary[1]) }, primary[0], h('kbd', {}, 'Enter')),
+      review ? h('button', { class: 'btn review-start', onclick: go(() => review.open(() =>
+        resultScreen({ ...options, L: review.life.child(), returning: true }))) },
+        h('b', {}, 'まちがえた ' + review.count + '問を復習'), h('small', {}, '時間制限なし　→')) : null,
       secondary.length ? h('div', { class: 'row' }, secondary.filter(Boolean).map(([label, fn]) => h('button', { class: 'btn', onclick: go(fn) }, label))) : null),
     details.length ? h('section', { class: 'card result-details' }, ...details) : null,
     h('div', { class: 'result-foot' }, foot.filter(Boolean)),
   );
-  if (pass) confetti();
+  if (pass && !options.returning) confetti();
   L.on(window, 'keydown', (e) => {
     if (e.key === 'Enter' && !onControl(e) && !e.repeat) {
       e.preventDefault();
