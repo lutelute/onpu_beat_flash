@@ -2,6 +2,7 @@
 //
 // 出題（音部記号・範囲・臨時記号・答え方）は「譜読み」の生成器の設定をそのまま使う。
 // 「だんだん広がる」コースでは、もとのオトバトルの面のように、ステージごとに音部記号・範囲・臨時記号が増える。
+// 「ボス練習」「5体連戦」は、もとのオトバトルにあった遊び方。群れを飛ばしてボスとだけ戦い、点数の代わりに星（3 つまで）を残す。
 // 照準：画面をタップ（マウスなら重ねる）すると、同じ音の敵が 2 つ以上いるとき照準に近いほうを撃つ。
 // 進行と判定は core/battleEngine.js、絵は render/battleCanvas.js。
 // 答えは記録（苦手な音）にも数える。外したときは、いちばん近い敵の音をまちがえたものとして数える。
@@ -13,7 +14,7 @@ import { makeRng, newSeed } from '../core/rng.js';
 import { RANGES, CLEF_ORDER, CLEFS } from '../core/music.js';
 import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
 import { audioReady, playEvents, stopAll, sfx } from '../render/audio.js';
-import { makeBattle, SPEEDS, stageParams } from '../core/battleEngine.js';
+import { battleStars, makeBattle, SPEEDS, stageParams } from '../core/battleEngine.js';
 import { makeBattleView } from '../render/battleCanvas.js';
 import { breakdown, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
 import { reviewMisses } from './quiz.js';
@@ -44,26 +45,44 @@ const courseOf = (n) => {
   return n >= 6 ? { ...c, name: `混沌 ${n - 5}` } : c;
 };
 
+// ボスだけと戦う遊び方（ボス練習・5体連戦）。ボスは「だんだん広がる」のはじめの 5 面のもの
+const BOSSES = 5;
+const isTrial = (ms) => ms.play !== 'story';
+const isGrow = (ms) => isTrial(ms) || ms.course === 'grow';
+const PLAY_LABEL = { story: 'ステージ', boss: 'ボス練習', rush: `${BOSSES}体連戦` };
+// 「おまかせ」は群れごとに速さを合わせるので、群れの無いボス戦では「ふつう」と同じ
+const speedOf = (ms) => (isTrial(ms) && ms.speed === 'auto' ? 'normal' : ms.speed);
+const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+
 // 遊び方（設定の画面で出題より先に出す）と、細かい設定（出題のあと）
 const mainFields = () => [
+  {
+    key: 'play', type: 'segmented', label: '遊ぶもの',
+    options: Object.entries(PLAY_LABEL).map(([id, label]) => ({ id, label })),
+    note: 'ボス練習：好きなボスとすぐに戦います。5体連戦：残りのハートを引き継いで 5 体と続けて戦います（途中で回復しません）。どちらも、倒しきる・ハートを減らさない・外さない、で星が 1 つずつ',
+  },
+  {
+    key: 'boss', type: 'segmented', label: 'ボス', show: (s) => s.play === 'boss',
+    options: COURSE.slice(0, BOSSES).map((c, i) => ({ id: String(i + 1), label: `${i + 1}　${c.name}` })),
+  },
   {
     key: 'field', type: 'segmented', label: '戦い方',
     options: [{ id: 'fall', label: '上から' }, { id: 'around', label: '四方から' }],
     note: '「四方から」は、もとのオトバトルのように、真ん中の砦へまわりから迫ってきます（縦長の画面では上と下から、横長なら左右からも）',
   },
   {
-    key: 'course', type: 'segmented', label: 'ステージ',
+    key: 'course', type: 'segmented', label: 'ステージ', show: (s) => !isTrial(s),
     options: [{ id: 'set', label: 'この設定で' }, { id: 'grow', label: 'だんだん広がる' }],
     note: '「だんだん広がる」は、もとのオトバトルの面のように、ト音記号の五線の中から始まり、ヘ音記号・♯・アルト記号…と増えていきます（音部記号・範囲・臨時記号は面ごとに決まります）',
   },
   {
-    key: 'length', type: 'segmented', label: '長さ',
+    key: 'length', type: 'segmented', label: '長さ', show: (s) => !isTrial(s),
     options: Object.entries(LENGTH).map(([id, d]) => ({ id, label: d.label })),
     note: '1ステージ ＝ 敵の群れ 3つ ＋ ボス。ボスは五線の短いフレーズを持っていて、左から順に答えると削れます',
   },
   {
     key: 'speed', type: 'segmented', label: '敵の速さ', options: Object.entries(SPEED_LABEL).map(([id, label]) => ({ id, label })),
-    note: 'おまかせ：群れごとに、届かれたら少しゆっくり、早めに倒せていたら少し速くします',
+    note: 'おまかせ：群れごとに、届かれたら少しゆっくり、早めに倒せていたら少し速くします（ボス練習・5体連戦では「ふつう」と同じ）',
   },
   {
     key: 'look', type: 'segmented', label: '音符の見え方',
@@ -98,6 +117,12 @@ const recordKey = (gen, gs, ms) => {
   const extra = [ms.field === 'around' ? 'around' : '', ms.colors ? 'color' : '', ms.look === 'flash' ? `flash${ms.flashMs}` : ''].filter(Boolean).join('+');
   return `battle|${what}|${ms.length}|${ms.speed}${extra ? `|${extra}` : ''}`;
 };
+/** ボス練習・5体連戦の星の記録の名前（ボス・答え方・速さ・見え方ごと） */
+const starKey = (gs, ms) => {
+  const extra = [ms.field === 'around' ? 'around' : '', ms.colors ? 'color' : '', ms.look === 'flash' ? `flash${ms.flashMs}` : ''].filter(Boolean).join('+');
+  return `battlestars|${ms.play === 'rush' ? 'rush' : `boss${ms.boss}`}|${gs.answer}|${speedOf(ms)}${extra ? `|${extra}` : ''}`;
+};
+const bestStars = (gs, ms) => getRecord(starKey(gs, ms)) ?? 0;
 // もとのオトバトル（同じ場所で公開していれば読める）の最高点。点の付け方が違うので、見せるだけ
 const oldBest = () => {
   try {
@@ -109,11 +134,12 @@ const oldBest = () => {
 
 const modeFields = (s) => [...mainFields(s), ...moreFields(s)];
 
-/** 「だんだん広がる」の面の一覧（設定の画面で、出題の設定の代わりに見せる） */
-const coursePreview = () =>
+/** 「だんだん広がる」の面の一覧（設定の画面で、出題の設定の代わりに見せる）。stars を渡すと、はじめの 5 面のボスの星も */
+const coursePreview = (stars) =>
   h('ol', { class: 'course-list' },
-    COURSE.map((c, i) => h('li', {},
+    COURSE.slice(0, stars ? BOSSES : COURSE.length).map((c, i) => h('li', {},
       h('b', {}, i < 5 ? c.name : `混沌 ${i - 4}`),
+      stars ? h('span', { class: 'stars', role: 'img', 'aria-label': `星 ${stars[i]} つ` }, starText(stars[i])) : null,
       h('span', {}, `${c.clefs.length === CLEF_ORDER.length ? '7つの音部記号' : c.clefs.map((k) => CLEFS[k].short).join('・')}／${RANGES[c.range].label}${c.accidentals === 'none' ? '' : `／${{ sharp: '♯', flat: '♭', both: '♯♭' }[c.accidentals]}`}`))));
 
 export function mountBattle(root, { game, gen, life, query }) {
@@ -131,7 +157,7 @@ export function mountBattle(root, { game, gen, life, query }) {
   }
   // もとのオトバトルの案内ページから来た人は、前と同じ遊び方（四方から・だんだん広がる）で始める
   if (!shared && new URLSearchParams(query || '').get('from') === 'otobattle') {
-    ms = { ...ms, field: 'around', course: 'grow' };
+    ms = { ...ms, play: 'story', field: 'around', course: 'grow' };
     saveSettings('mode', game.id, ms);
     toast('もとのオトバトルと同じ「四方から・だんだん広がる」にしてあります');
   }
@@ -145,11 +171,18 @@ export function mountBattle(root, { game, gen, life, query }) {
 
   // ---------------- 設定 ----------------
   function setup() {
+    // ボスごとの星。答え方や色分けなど、どの設定を変えても別の記録になるので、変えるたびに書き直す（info から）
+    const bossList = h('div');
+    const drawBosses = () => bossList.replaceChildren(
+      coursePreview(COURSE.slice(0, BOSSES).map((_, i) => bestStars(gs, { ...ms, play: 'boss', boss: String(i + 1) }))));
     setupScreen({
       root, game, gen, modeFields: mainFields, moreFields, L: life.child(), modeTitle: '遊び方', sharedSeed, modeFirst: true,
       // 「だんだん広がる」では、音部記号・範囲・臨時記号は面ごとに決まるので、出題の設定の代わりに面の一覧を見せる
-      genView: (m) => (m.course === 'grow'
-        ? { hide: ['clefs', 'range', 'accidentals'], note: h('div', { class: 'field-note' }, '面ごとに決まります（答え方と「苦手な音を多めに」はこの設定を使います）', coursePreview()) }
+      genView: (m) => (isGrow(m)
+        ? {
+          hide: ['clefs', 'range', 'accidentals'],
+          note: h('div', { class: 'field-note' }, `${isTrial(m) ? 'ボス' : '面'}ごとに決まります（答え方と「苦手な音を多めに」はこの設定を使います）`, isTrial(m) ? bossList : coursePreview()),
+        }
         : null),
       get: () => ({ gs, ms }),
       set: (p) => {
@@ -157,6 +190,11 @@ export function mountBattle(root, { game, gen, life, query }) {
         if (p.ms) saveSettings('mode', game.id, (ms = p.ms));
       },
       info: () => {
+        if (isTrial(ms)) {
+          drawBosses();
+          const what = [ms.play === 'boss' ? `ボス練習：${courseOf(Number(ms.boss)).name}` : PLAY_LABEL.rush, ms.field === 'around' ? '四方から' : '上から', `速さ ${SPEED_LABEL[speedOf(ms)]}`, ms.look === 'flash' ? 'フラッシュ' : null].filter(Boolean).join('・');
+          return `${what}　｜　最高の星: ${starText(bestStars(gs, ms))}`;
+        }
         const r = getRecord(recordKey(gen, gs, ms));
         const old = oldBest();
         // はじめるボタンの近くに、いまの遊び方を一行で
@@ -167,10 +205,17 @@ export function mountBattle(root, { game, gen, life, query }) {
     });
   }
 
+  /** 結果の画面から、ボス n だけの練習に移る */
+  function practice(n) {
+    ms = { ...ms, play: 'boss', boss: String(n) };
+    saveSettings('mode', game.id, ms);
+    run(newSeed());
+  }
+
   // ---------------- 遊ぶ ----------------
   // 苦手の重み：「だんだん広がる」なら、どの面の音でも引けるように全部の音で
   const allGs = () => ({ ...gs, clefs: CLEF_ORDER, range: 'ledger3', accidentals: 'both' });
-  async function run(seed, weights = snapshotWeights(gen, ms.course === 'grow' ? allGs() : gs)) {
+  async function run(seed, weights = snapshotWeights(gen, isGrow(ms) ? allGs() : gs)) {
     const L = life.child();
     phase('run');
     const g = globalSettings();
@@ -194,7 +239,11 @@ export function mountBattle(root, { game, gen, life, query }) {
     const rng = makeRng(seed + 104729);
     const weight = weightFn(weights);
     let prev = null;
-    const grow = ms.course === 'grow';
+    const grow = isGrow(ms);
+    const trial = isTrial(ms);
+    // 何ステージめから何ステージめまでか（ボス練習はその 1 体、5体連戦は 1〜5）
+    const first = ms.play === 'boss' ? Number(ms.boss) : 1;
+    const lastStage = ms.play === 'boss' ? first : ms.play === 'rush' ? BOSSES : LENGTH[ms.length]?.n ?? 3;
     // ステージ n の出題の設定（「だんだん広がる」なら面ごとに替わる）
     const gsOf = (n) => {
       if (!grow) return gs;
@@ -229,19 +278,19 @@ export function mountBattle(root, { game, gen, life, query }) {
       if (ms.pad === 'buttons' && spec.type === 'chroma') return { ...spec, grid: true };
       return spec;
     };
-    let padKey = JSON.stringify(padOf(gsOf(1)));
-    let pad = makePad(padOf(gsOf(1)), { naming: g.naming, keyHints: g.keyHints, onAnswer: press });
+    let padKey = JSON.stringify(padOf(gsOf(first)));
+    let pad = makePad(padOf(gsOf(first)), { naming: g.naming, keyHints: g.keyHints, onAnswer: press });
     root.replaceChildren(hud.bar, wrap, hud.notice, pad.el);
 
     const view = makeBattleView(canvas, {
-      frame: RANGES[gsOf(1).range], clefs: gsOf(1).clefs, maxPhrase: stageParams(99).phrase, naming: g.naming,
+      frame: RANGES[gsOf(first).range], clefs: gsOf(first).clefs, maxPhrase: stageParams(99).phrase, naming: g.naming,
       field: ms.field, colors: ms.colors, answerLabel: (id) => gen.answerLabel(id, gs, g.naming),
       look: ms.look, flashMs: ms.flashMs,
     });
     const flash = ms.look === 'flash';
     const b = makeBattle({
       rng, make, makePhrase, field: ms.field, ...view.resize(),
-      speed: SPEEDS[ms.speed] ?? 1, stages: LENGTH[ms.length]?.n ?? 3, hint: ms.hint, adapt: ms.speed === 'auto',
+      speed: SPEEDS[speedOf(ms)] ?? 1, first, stages: lastStage, bossOnly: trial, hint: ms.hint, adapt: speedOf(ms) === 'auto',
     });
     // 「だんだん広がる」：ステージが替わったら、パネルの高さと答えるところを合わせ直す（敵はいない時）
     function applyStage(n) {
@@ -300,6 +349,7 @@ export function mountBattle(root, { game, gen, life, query }) {
         hearts: s.hearts, maxHearts: s.maxHearts, stage: s.stage, total: LENGTH[ms.length]?.n ?? Infinity,
         boss: s.phase === 'boss' || s.phase === 'bossIntro', wave: s.wave, waves: b.params().waves,
         name: grow ? courseOf(s.stage).name : '', score: s.score, combo: s.combo,
+        ...(trial ? { title: `ボス ${s.stage}`, total: ms.play === 'rush' ? BOSSES : Infinity, tag: PLAY_LABEL[ms.play] } : {}),
       });
     }
 
@@ -361,7 +411,8 @@ export function mountBattle(root, { game, gen, life, query }) {
             paceNote = '';
           }
           else if (ev.phase === 'bossIntro') {
-            showBanner('ボス出現', flash ? '1音ずつ光るフレーズを覚えて、順に答えよう' : 'フレーズを左から順に答えよう', 1900, 'bad');
+            if (trial) applyStage(ev.stage);
+            showBanner(trial ? `ボス ${ev.stage}　${courseOf(ev.stage).name}` : 'ボス出現', flash ? '1音ずつ光るフレーズを覚えて、順に答えよう' : 'フレーズを左から順に答えよう', 1900, 'bad');
             paceNote = '';
             fx('tick');
           }
@@ -369,7 +420,8 @@ export function mountBattle(root, { game, gen, life, query }) {
           paceNote = ev.slower ? '少しゆっくりにします' : '少し速くします';
         } else if (ev.type === 'stageClear') {
           fx('fanfare');
-          showBanner('ステージクリア！', `+${ev.bonus.toLocaleString()}${ev.perfect ? '（ノーダメージ）' : ''}${ev.healed ? '・ハート回復' : ''}`, 2500, 'good');
+          if (trial) showBanner(ev.stage < lastStage ? 'ボス撃破！' : ms.play === 'rush' ? '全ボス撃破！' : 'ボス撃破！', ev.stage < lastStage ? `次は「${courseOf(ev.stage + 1).name}」・残りのハート ${b.s.hearts}` : '', 2500, 'good');
+          else showBanner('ステージクリア！', `+${ev.bonus.toLocaleString()}${ev.perfect ? '（ノーダメージ）' : ''}${ev.healed ? '・ハート回復' : ''}`, 2500, 'good');
         } else if (ev.type === 'over') {
           showBanner('ゲームオーバー', '', 2000, 'bad');
           L.timeout(() => finish('over'), 1600);
@@ -474,17 +526,29 @@ export function mountBattle(root, { game, gen, life, query }) {
     const log = s.log.filter((r) => !r.hinted);
     const ok = log.filter((r) => r.ok).length;
     const acc = log.length ? Math.round((100 * ok) / log.length) : 0;
-    const isNew = s.score > 0 && offerRecord(recordKey(gen, gs, ms), s.score);
+    const trial = isTrial(ms);
+    const stars = trial ? battleStars(s) : 0;
+    const newStars = stars > 0 && offerRecord(starKey(gs, ms), stars);
+    const isNew = !trial && s.score > 0 && offerRecord(recordKey(gen, gs, ms), s.score);
     const rec = getRecord(recordKey(gen, gs, ms));
     const won = how === 'won';
     if (won && g.sound) sfx('fanfare');
-    const reached = won ? `${s.stage}ステージ クリア` : `ステージ ${s.stage}${ms.course === 'grow' ? `（${courseOf(s.stage).name}）` : ''} まで`;
+    const name = courseOf(s.stage).name;
+    const reached = trial ? (ms.play === 'rush' ? `${PLAY_LABEL.rush}・${won ? 'すべて撃破' : `${s.stage - 1}体撃破（${name} まで）`}` : `ボス練習・${name}`) : won ? `${s.stage}ステージ クリア` : `ステージ ${s.stage}${ms.course === 'grow' ? `（${name}）` : ''} まで`;
+    // ボス戦では、次に進む先（負けた・やめたボスだけの練習、または次のボス）を出す
+    const onward = !trial ? null
+      : ms.play === 'rush' ? (won ? null : [`「${name}」だけ練習`, () => practice(s.stage)])
+        : won && s.stage < BOSSES ? [`次のボス「${courseOf(s.stage + 1).name}」`, () => practice(s.stage + 1)] : null;
     resultScreen({
       root, L, pass: won,
-      title: won ? 'クリア！' : how === 'over' ? 'ゲームオーバー' : '途中までの結果',
-      sub: `${reached}・${ms.field === 'around' ? '四方から・' : ''}${ms.look === 'flash' ? `フラッシュ ${sec(ms.flashMs)}・` : ''}${SPEED_LABEL[ms.speed]}`,
-      badge: isNew ? 'ハイスコア更新' : null,
-      tiles: [
+      title: won ? (!trial ? 'クリア！' : ms.play === 'rush' ? '全ボス撃破！' : 'ボス撃破！') : how === 'over' ? 'ゲームオーバー' : '途中までの結果',
+      sub: `${reached}・${ms.field === 'around' ? '四方から・' : ''}${ms.look === 'flash' ? `フラッシュ ${sec(ms.flashMs)}・` : ''}${SPEED_LABEL[speedOf(ms)]}`,
+      badge: newStars ? '星の記録を更新' : isNew ? 'ハイスコア更新' : null,
+      tiles: trial ? [
+        ['星', starText(stars), newStars ? 'ok' : ''],
+        ['残りのハート', `${s.hearts} / ${s.maxHearts}`, s.hearts === s.maxHearts ? 'ok' : ''],
+        ['正答率', `${acc}%`, acc >= 90 ? 'ok' : ''],
+      ] : [
         ['スコア', s.score.toLocaleString(), isNew ? 'ok' : ''],
         ['正答率', `${acc}%`, acc >= 90 ? 'ok' : ''],
         ['最大コンボ', `${s.maxCombo}`],
@@ -494,16 +558,17 @@ export function mountBattle(root, { game, gen, life, query }) {
         ['外した', `${s.misses}`, s.misses ? 'ng' : ''],
         ['届かれた', `${s.breaches}`, s.breaches ? 'ng' : ''],
         ms.look === 'flash' ? ['もう一度見た', `${s.peeks}`] : null,
-        ms.speed === 'auto' ? ['最後の速さ', `${(1 / s.pace).toFixed(2)}倍`] : null,
+        speedOf(ms) === 'auto' ? ['最後の速さ', `${(1 / s.pace).toFixed(2)}倍`] : null,
       ],
       body: [
+        trial ? h('p', { class: 'field-note' }, '星：倒しきって 1 つ、ハートを減らさずに 1 つ、外さずに 1 つ。') : null,
         log.length ? null : h('p', { class: 'notice' }, s.log.length ? '音名が出てから答えた分は、正答率と苦手な音の記録に数えていません。' : 'まだ答えていません。'),
         breakdown(gen, gs, log.map((r) => ({ q: r.q, id: r.id, ok: r.ok, ms: r.ms ?? 0 })), g.naming),
       ].filter(Boolean),
       primary: ['もう一度（新しい展開）', () => run(newSeed())],
-      review: reviewMisses({ root, life, gen, gs: ms.course === 'grow' ? allGs() : gs, log }),
-      secondary: [['同じ展開で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
-      foot: [h('span', {}, `ハイスコア: ${rec == null ? '—' : rec.toLocaleString()}`), shareButton(game, gs, ms, seed)],
+      review: reviewMisses({ root, life, gen, gs: isGrow(ms) ? allGs() : gs, log }),
+      secondary: [onward ?? ['同じ展開で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
+      foot: [h('span', {}, trial ? `最高の星: ${starText(bestStars(gs, ms))}` : `ハイスコア: ${rec == null ? '—' : rec.toLocaleString()}`), shareButton(game, gs, ms, seed)],
     });
   }
 }

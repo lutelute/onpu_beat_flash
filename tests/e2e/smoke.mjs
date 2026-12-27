@@ -292,6 +292,59 @@ await scenario('オトバトル：届かれるとハートが減り、答える�
   expect(rec >= 1, '苦手な音の記録に残らない');
 });
 
+await scenario('オトバトル（ボス練習）：選んだボスとすぐに戦い、倒すと星が残って、設定の一覧にも出る', async () => {
+  await open('#/game/battle', base({
+    gen: { reading: { clefs: ['tenor'], range: 'ledger1', accidentals: 'both', answer: 'name', weak: false } },
+    mode: { battle: { play: 'boss', boss: '1', field: 'fall', course: 'set', length: 's3', speed: 'slow', pad: 'keys', hint: false, colors: false, pitch: true } },
+  }));
+  expect((await count('.course-list li')) === 5, 'ボスの一覧が 5 体でない');
+  expect((await text('.course-list .stars')) === '☆☆☆', 'はじめから星がある');
+  expect((await count('[data-fk="length"]')) === 0 && (await count('[data-fk="course"]')) === 0, '使わない設定が出ている');
+  await start();
+  expect(await waitFor(async () => ((await text('.battle-banner')) ?? '').includes('ハ長調の門'), 5000), 'ボスの名前が出ない');
+  expect(((await text('.runbar .progress')) ?? '').includes('ボス練習'), '上の表示にボス練習と出ない');
+  // 白鍵 7 つを順に試せば、フレーズはいつか弾ききれる（外すと少し撃てないので間をあける）
+  const done = await waitFor(async () => {
+    for (const k of 'cdefgab') {
+      if (await page.$('.result')) return true;
+      await page.keyboard.press(k);
+      await sleep(470);
+    }
+    return !!(await page.$('.result'));
+  }, 60000, 0);
+  expect(done, 'ボスを倒しても結果の画面にならない');
+  const res = await text('.result');
+  expect(res.includes('ボス撃破！') && res.includes('★'), `結果に星が無い：${res}`);
+  expect((await text('.result-actions')).includes('次のボス「低音の森」'), '次のボスへ進めない');
+  // 保存は少し遅れてまとめて書かれるので、待ってから見る
+  const records = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)).records, KEY);
+  expect(await waitFor(async () => (await records())['battlestars|boss1|name|slow'] >= 1, 5000), '星が記録に残らない');
+  const recs = await records();
+  expect(!Object.keys(recs).some((k) => k.startsWith('battle|')), 'ボス練習の点がハイスコアに入っている');
+  await page.evaluate(() => [...document.querySelectorAll('.result-actions .btn')].find((b) => b.textContent.includes('設定を変える')).click());
+  expect(await waitFor(async () => ((await text('.course-list .stars')) ?? '').includes('★')), '設定の一覧に星が出ない');
+  // 速さを変えると別の記録なので、一覧の星もその速さのものになる
+  await page.click('[data-fk="speed"][data-oid="fast"]');
+  expect((await text('.course-list .stars')) === '☆☆☆', '速さを変えても星がそのまま');
+});
+
+await scenario('オトバトル（5体連戦）：1 体めから始まり、やめた所のボスだけの練習に移れる', async () => {
+  await open('#/game/battle', base({
+    gen: { reading: { clefs: ['treble'], range: 'staff', accidentals: 'none', answer: 'name', weak: false } },
+    mode: { battle: { play: 'rush', boss: '4', field: 'around', course: 'set', length: 's3', speed: 'auto', pad: 'keys', hint: false, colors: false, pitch: true } },
+  }));
+  await start();
+  expect(await waitFor(async () => /ボス 1 \/ 5/.test((await text('.runbar .progress')) ?? ''), 5000), '1 体めから始まらない');
+  expect((await text('.runbar .progress')).includes('5体連戦'), '上の表示に 5体連戦と出ない');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => [...document.querySelectorAll('.battle-pause .btn')].find((b) => b.textContent.includes('やめる')).click());
+  expect(await waitFor(async () => !!(await page.$('.result'))), '結果の画面にならない');
+  const res = await text('.result');
+  expect(res.includes('5体連戦') && res.includes('0体撃破') && res.includes('ふつう') && res.includes('☆☆☆'), `結果が違う：${res}`);
+  await page.evaluate(() => [...document.querySelectorAll('.result-actions .btn')].find((b) => b.textContent.includes('だけ練習')).click());
+  expect(await waitFor(async () => ((await text('.runbar .progress')) ?? '').includes('ボス練習'), 5000), 'ボス練習に移れない');
+});
+
 await scenario('オトバトル（四方から・だんだん広がる・照準）：面の名前が出て、届かれるとハートが減り、狙って倒せる', async () => {
   await open('#/game/battle', base({
     gen: { reading: { clefs: ['tenor'], range: 'ledger1', accidentals: 'both', answer: 'name', weak: false } },

@@ -35,7 +35,8 @@ export function makeBattleHud({ onPause, onResume, onQuit }) {
 
   /**
    * 上の表示を書き換える
-   * @param o { hearts, maxHearts, stage, total（Infinity ならエンドレス）, boss（ボス戦か）, wave, waves, name（面の名前・無ければ空）, score, combo }
+   * @param o { hearts, maxHearts, stage, total（Infinity ならエンドレス）, boss（ボス戦か）, wave, waves, name（面の名前・無ければ空）, score, combo,
+   *            title（「ステージ 1」の代わり）, tag（「群れ 1/3」「ボス」の代わり） }
    */
   function update(o) {
     if (o.hearts !== lastHearts) {
@@ -50,8 +51,8 @@ export function makeBattleHud({ onPause, onResume, onQuit }) {
       hearts.setAttribute('aria-label', `残り ${o.hearts}`);
     }
     where.replaceChildren(
-      h('b', {}, `ステージ ${o.stage}`, Number.isFinite(o.total) ? h('small', {}, ` / ${o.total}`) : null),
-      h('span', {}, [o.name, o.boss ? 'ボス' : `群れ ${o.wave}/${o.waves}`].filter(Boolean).join('・')));
+      h('b', {}, o.title ?? `ステージ ${o.stage}`, Number.isFinite(o.total) ? h('small', {}, ` / ${o.total}`) : null),
+      h('span', {}, [o.name, o.tag ?? (o.boss ? 'ボス' : `群れ ${o.wave}/${o.waves}`)].filter(Boolean).join('・')));
     const m = multiplier(o.combo);
     const mult = m > 1 ? ` <span class="mult">×${m}</span>` : '';
     scoreEl.innerHTML = `<b>${o.score.toLocaleString()}</b><span class="combo">${o.combo >= 3 ? `<span class="ok">${o.combo} コンボ</span>${mult}` : ''}</span>`;

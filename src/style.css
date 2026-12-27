@@ -437,6 +437,7 @@ body[data-phase='run'] main {
 .course-list { margin: 8px 0 0; padding-left: 1.6em; display: grid; gap: 4px; font-size: 13px; }
 .course-list b { color: var(--ink); margin-right: 8px; }
 .course-list span { color: var(--sub); }
+.course-list .stars { color: var(--ink); margin-right: 8px; letter-spacing: .05em; }
 .result-line { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 10px 0 0; font-size: 13px; color: var(--sub); }
 .result-line b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .result-line .ng b { color: var(--ng); }

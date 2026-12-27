@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBattle, stageParams, multiplier, BATTLE } from '../src/core/battleEngine.js';
+import { makeBattle, battleStars, stageParams, multiplier, BATTLE } from '../src/core/battleEngine.js';
 import { makeRng } from '../src/core/rng.js';
 
 // 生成器の代わり：答え '0'〜'6' の問題を出す
@@ -398,4 +398,73 @@ test('並べ方：怪物ごと画面に収まり、列が横に入り、ボス�
       }
     }
   }
+});
+
+// ボスのフレーズだけを順に答える（手下は、ボスより近ければ先に撃つ）
+const beatBoss = (b, sec = 400) => {
+  const seen = [];
+  run(b, sec, (bb) => {
+    bot(bb);
+    seen.push(...bb.take());
+  });
+  return seen;
+};
+
+test('ボス練習：選んだボスとすぐに戦い、倒したら次のステージへ進まずに終わる', () => {
+  for (const n of [1, 2, 3, 4, 5]) {
+    const b = setup({ bossOnly: true, first: n, stages: n });
+    assert.equal(b.s.phase, 'bossIntro');
+    assert.equal(b.s.stage, n);
+    assert.deepEqual(b.take(), [{ type: 'phase', phase: 'bossIntro', stage: n, wave: 1 }]);
+    run(b, BATTLE.bossIntro + 0.05);
+    assert.equal(b.s.phase, 'boss');
+    assert.equal(b.s.boss.maxHp, stageParams(n).bossHp, 'ボスの強さはステージのもの');
+    assert.equal(b.s.boss.phrase.length, stageParams(n).phrase);
+    assert.equal(battleStars(b.s), 0, '倒しきるまで星は無い');
+    const seen = beatBoss(b);
+    assert.equal(b.s.phase, 'won');
+    assert.equal(b.s.stage, n);
+    assert.ok(!seen.some((e) => e.type === 'phase' && ['intro', 'wave', 'between'].includes(e.phase)), '群れは出ない');
+  }
+});
+
+test('ボスだけの戦いの星：倒しきる・ハートを減らさない・外さない、で 1 つずつ', () => {
+  const s = { phase: 'won', hearts: 5, maxHearts: 5, misses: 0 };
+  assert.equal(battleStars(s), 3);
+  assert.equal(battleStars({ ...s, misses: 1 }), 2);
+  assert.equal(battleStars({ ...s, hearts: 4 }), 2);
+  assert.equal(battleStars({ ...s, hearts: 1, misses: 3 }), 1);
+  for (const phase of ['over', 'boss', 'clear']) assert.equal(battleStars({ ...s, phase }), 0, `${phase} では 0`);
+});
+
+test('5体連戦：ボスが 1 から 5 まで続き、減ったハートと外した数を持ち越す（回復しない）', () => {
+  const b = setup({ bossOnly: true, first: 1, stages: 5 });
+  b.s.hearts = 3;
+  b.s.misses = 1;
+  const seen = beatBoss(b, 900);
+  assert.equal(b.s.phase, 'won');
+  assert.deepEqual(seen.filter((e) => e.type === 'phase' && e.phase === 'boss').map((e) => e.stage), [1, 2, 3, 4, 5]);
+  const clears = seen.filter((e) => e.type === 'stageClear');
+  assert.equal(clears.length, 5);
+  assert.ok(clears.every((e) => !e.healed));
+  assert.equal(b.s.hearts, 3);
+  assert.equal(battleStars(b.s), 1);
+});
+
+test('5体連戦：ハートが無くなったところで終わり、そのボスのステージが残る', () => {
+  const b = setup({ bossOnly: true, first: 1, stages: 5 });
+  run(b, 400, (bb) => { if (bb.s.stage === 1) bot(bb); });
+  assert.equal(b.s.phase, 'over');
+  assert.equal(b.s.stage, 2);
+  assert.equal(battleStars(b.s), 0);
+});
+
+test('ふつうのステージでは、これまでどおりクリアでハートが 1 つ戻る', () => {
+  const b = setup({ stages: 1 });
+  b.s.hearts = 3;
+  const seen = [];
+  run(b, 600, (bb) => { bot(bb); seen.push(...bb.take()); });
+  assert.equal(b.s.phase, 'won');
+  assert.equal(seen.find((e) => e.type === 'stageClear').healed, true);
+  assert.equal(b.s.hearts, 4);
 });

@@ -9,6 +9,9 @@
 //   'around' … もとのオトバトルのように、真ん中の砦へ四方から迫ってくる。通り道（lanes）は絵の側が
 //              画面の形に合わせて決める（縦長なら上下から、横長なら左右からも）。重ならない通り道だけを選ぶ
 //
+// ボスだけと戦う（bossOnly）：群れを飛ばして first のステージのボスから始め、倒すと次のステージのボスへ進む。
+// ハートは回復しない（ボス練習と 5 体連戦。星は battleStars）
+//
 // 座標（画面の大きさによらない割合）
 //   x = 横の位置（0 左端〜1 右端。パネルの中心）
 //   y = 進んだ割合（0 = 現れたところ、1 = 砦に届いたところ）。'fall' ではパネルの下端が砦の線に届いたところ
@@ -76,6 +79,9 @@ export function stageParams(n, speed = 1) {
 /** コンボで得点が増える（10 コンボごとに 1 倍ずつ、4 倍まで） */
 export const multiplier = (combo) => 1 + Math.min(3, Math.floor(combo / 10));
 
+/** ボスだけの戦いの星：倒しきって 1 つ、ハートを減らさずに 1 つ、外さずに 1 つ（倒しきっていなければ 0） */
+export const battleStars = (s) => (s.phase === 'won' ? 1 + Number(s.hearts === s.maxHearts) + Number(s.misses === 0) : 0);
+
 /**
  * @param o.rng         makeRng の乱数
  * @param o.make        () => 問題（生成器の make の結果。answer・key・prompt を持つ）
@@ -85,19 +91,24 @@ export const multiplier = (combo) => 1 + Math.min(3, Math.floor(combo / 10));
  * @param o.bossH       ボスのパネルの高さ（同じく割合）
  * @param o.speed       SPEEDS の値
  * @param o.stages      何ステージで終わりか（Infinity でエンドレス）
+ * @param o.first       何ステージめから始めるか
+ * @param o.bossOnly    ボスだけと戦うか（群れを飛ばす。ステージクリアでハートは回復しない）
  * @param o.hint        近づいた敵に音名を出すか
  */
 export function makeBattle({
   rng, make, makePhrase, field = 'fall', cols = 4, rowH = 0.25, bossH = 0.3, bossTravel = 0.7, sway = 0.03,
   geo = null, speed = 1, stages = Infinity, hint = false, hearts = BATTLE.hearts, guard = BATTLE.guard, adapt = false,
+  first: firstStage = 1, bossOnly = false,
 }) {
   const around = field === 'around';
   const s = {
     t: 0,
-    stage: 1,
+    stage: firstStage,
     wave: 1,
-    phase: 'intro', // intro → wave → between → wave … → bossIntro → boss → clear → intro …（over・won で終わり）
-    phaseLeft: BATTLE.intro,
+    // intro → wave → between → wave … → bossIntro → boss → clear → intro …（over・won で終わり）
+    // bossOnly なら bossIntro → boss → clear → bossIntro …
+    phase: bossOnly ? 'bossIntro' : 'intro',
+    phaseLeft: bossOnly ? BATTLE.bossIntro : BATTLE.intro,
     hearts,
     maxHearts: hearts,
     score: 0,
@@ -129,7 +140,7 @@ export function makeBattle({
   };
   const events = [];
   let nextId = 1;
-  let P = stageParams(1, speed);
+  let P = stageParams(firstStage, speed);
   const refreshP = () => { P = stageParams(s.stage, speed * s.pace); };
   const newW = () => ({ kills: 0, breaches: 0, misses: 0, prog: [] });
   s.w = newW();
@@ -141,7 +152,7 @@ export function makeBattle({
     if (Math.abs(s.pace - before) / before > 0.01) emit({ type: 'pace', pace: s.pace, slower: s.pace > before });
   }
   const emit = (e) => events.push(e);
-  emit({ type: 'phase', phase: 'intro', stage: 1, wave: 1 });
+  emit({ type: 'phase', phase: s.phase, stage: s.stage, wave: 1 });
 
   const colX = (i, n = s.cols) => (i + 0.5) / n;
   const live = () => s.enemies.filter((e) => e.alive);
@@ -403,7 +414,7 @@ export function makeBattle({
     const perfect = s.stageDamage === 0;
     if (perfect) bonus += 500 * s.stage;
     s.score += bonus;
-    const healed = s.hearts < s.maxHearts;
+    const healed = !bossOnly && s.hearts < s.maxHearts;
     if (healed) s.hearts++;
     emit({ type: 'stageClear', stage: s.stage, bonus, perfect, healed });
     s.boss = null;
@@ -431,7 +442,8 @@ export function makeBattle({
       s.wave = 1;
       s.stageDamage = 0;
       refreshP();
-      setPhase('intro', BATTLE.intro);
+      if (bossOnly) setPhase('bossIntro', BATTLE.bossIntro);
+      else setPhase('intro', BATTLE.intro);
       return;
     }
     if (s.phase === 'wave') {

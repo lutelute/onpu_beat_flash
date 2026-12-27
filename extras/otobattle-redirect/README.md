@@ -1,15 +1,11 @@
 # 元の otobattle からの案内ページ
 
-公開中の https://lutelute.github.io/otobattle/ を開いた人を、音符ビートフラッシュの中のオトバトルへ案内するページです。
-元のリポジトリ（`~/dev/github/game/otobattle`、GitHub の `lutelute/otobattle`）にはまだ何もしていません。
+https://lutelute.github.io/otobattle/ を開いた人を、音符ビートフラッシュの中のオトバトルへ案内するページです。
 
-## 使い方（音符ビートフラッシュの公開先が決まってから）
+元のリポジトリ（`lutelute/otobattle`）の `redirect/index.html` に同じものを置き、GitHub Pages にはそれだけを出します（`.github/workflows/deploy.yml`）。
+直すときは、両方をそろえてください。
 
-1. `index.html` の URL（3 か所と `NEW_URL`）を、決まった公開先の `…/#/game/battle?from=otobattle` に書き換える。`?from=otobattle` が付いていると、オトバトルは「四方から・だんだん広がる」（前の版と同じ遊び方）で開きます。
-2. 元の otobattle のリポジトリで、GitHub Pages に出すものをこのページだけにする。
-   - いまは `.github/workflows/deploy.yml` が Vite でビルドした `dist/` を出している。
-   - 例：`dist/` の代わりにこのページを置いたフォルダを出すよう workflow を書き換える（またはビルドの最後に `dist/index.html` をこのページで上書きする）。
-3. README の「Play:」の行を新しい URL に替え、リポジトリの説明に「音符ビートフラッシュに移りました」と書く。
+`?from=otobattle` が付いていると、オトバトルは「四方から・だんだん広がる」（前の版と同じ遊び方）で開きます。
 
 ## 前の記録
 
