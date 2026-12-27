@@ -91,6 +91,9 @@ export function parseScore(text) {
   return out;
 }
 
+/** 曲の楽譜（オトバトルの「曲」でも使う） */
+export const songScore = (id) => SONGS[id];
+
 /** 小節ごとの拍の数（テスト用。'|' で区切った曲だけ） */
 export const barBeats = (id) => SONGS[id].score.split('|').map((bar) => parseScore(bar).reduce((s, x) => s + x.beats, 0));
 

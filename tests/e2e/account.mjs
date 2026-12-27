@@ -24,9 +24,11 @@ const SESSION = 'tsuri_session_at';
 const CLOUD = '__fake_cloud__';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-await build({ logLevel: 'error' });
-const server = await preview({ preview: { port: 5319, strictPort: true }, logLevel: 'error' });
-const BASE = 'http://localhost:5319/';
+const PORT = Number(process.env.E2E_PORT || 5319);
+const outDir = process.env.E2E_DIST; // 作ってあるビルドを使う（tests/e2e/all.mjs）
+if (!outDir) await build({ logLevel: 'error' });
+const server = await preview({ ...(outDir ? { build: { outDir } } : {}), preview: { port: PORT, strictPort: true }, logLevel: 'error' });
+const BASE = `http://localhost:${PORT}/`;
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -388,7 +390,7 @@ await scenario('全部消す：ログイン中はアカウントの記録が消�
   await go('#/about');
   expect(await waitFor(loggedIn), 'ログイン中でない');
   const wipe = 'main .card:nth-of-type(2) .actions:last-of-type .btn';
-  expect(await waitFor(async () => (await text(wipe)) === 'アカウントの記録と、この端末の設定を全部消す'), `ボタンの名前: ${await text(wipe)}`);
+  expect(await waitFor(async () => (await text(wipe)) === 'アカウントの記録と、この端末の設定・読み込んだ曲を全部消す'), `ボタンの名前: ${await text(wipe)}`);
   await page.click(wipe);
   await page.click(wipe);
   expect(await waitFor(async () => answers(await cloudData('u1')) === 0, 12000), 'アカウントの記録が消えない');

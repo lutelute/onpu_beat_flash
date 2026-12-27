@@ -74,7 +74,8 @@ export function settingsForm({ fields, presets, values, onChange, after = {} }) 
         // 横に並べて窮屈なもの（長い名前・数が多い）は縦の一覧にする
         const longest = Math.max(...f.options.map((o) => o.label.length));
         const list = f.options.length > 5 || longest > 9 || f.options.length * longest > 28;
-        return h('div', { class: `seg${list ? ' seg-list' : ''}`, role: 'radiogroup', 'aria-label': f.label }, f.options.map((o) =>
+        const grid = !list && f.options.length === 5 && longest > 3;
+        return h('div', { class: `seg${list ? ' seg-list' : grid ? ' seg-grid' : ''}`, role: 'radiogroup', 'aria-label': f.label }, f.options.map((o) =>
           h('button', {
             type: 'button', role: 'radio', 'aria-checked': String(cur === o.id), dataset: { fk: f.key, oid: o.id },
             class: cur === o.id ? 'on' : '', onclick: () => set({ [f.key]: o.id }),

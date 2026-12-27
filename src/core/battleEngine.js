@@ -12,6 +12,12 @@
 // ボスだけと戦う（bossOnly）：群れを飛ばして first のステージのボスから始め、倒すと次のステージのボスへ進む。
 // ハートは回復しない（ボス練習と 5 体連戦。星は battleStars）
 //
+// 曲で戦う（song）：曲の並び（core/songs.js の planSong）のとおりの時刻に、順番どおりの音の敵が出る。
+// 曲の終わりはボス（フィナーレ）で、そのフレーズも曲の続き。画面がいっぱいで出せないときは、曲の時計を止めて待つ
+//
+// しかけ（arts。core/arts.js）：フェルマータ（時間がゆっくり）、特別な敵、ステージクリアごとのカード選び（場面 'choice'）。
+// しかけの乱数（rngArts）は、問題や敵の出し方の乱数とは別にする
+//
 // 座標（画面の大きさによらない割合）
 //   x = 横の位置（0 左端〜1 右端。パネルの中心）
 //   y = 進んだ割合（0 = 現れたところ、1 = 砦に届いたところ）。'fall' ではパネルの下端が砦の線に届いたところ
@@ -22,10 +28,14 @@
 //   b.step(dt)      時間を進める（一時停止中は呼ばない）
 //   b.press(id, rank)  答えた → { type: 'hit' | 'boss' | 'miss' | 'jammed' } か、受け付けない場面なら null
 //                   rank(敵 または 'boss') を渡すと、同じ音の的のうち rank の小さいものを撃つ（照準）
+//   b.fermata()     フェルマータを使う（たまっているとき）
+//   b.choose(i)     カードを選ぶ（場面 'choice' のとき）
 //   b.peek()        「もう一度見る」（フラッシュ表示で消えた音符を見せ直す。コンボは切れる）
 //   b.take()        起きたこと（出現・命中・突破・場面の切り替え…）を取り出す。描画と音はこれを見て出す
 //   b.setLayout(layout)   画面の大きさが変わったとき（layout は絵の側の layout() の結果）
 //   b.s             いまの状態（描画が読む）
+
+import { FERMATA, cardById, drawCards, freshMods, pickSpecial } from './arts.js';
 
 export const BATTLE = {
   hearts: 5,
@@ -35,6 +45,7 @@ export const BATTLE = {
   between: 1.3, // ウェーブの間
   bossIntro: 2.0,
   clear: 2.8, // ステージクリアの見出し
+  choiceWait: 0.7, // カードが出てから選べるようになるまで（戦いの続きの入力で選んでしまわないように）
   guard: 1.0, // ハートが減ったあと、次に届かれても減らない秒数（隊列がまとめて届いても 1 つだけ）
 };
 
@@ -76,16 +87,30 @@ export function stageParams(n, speed = 1) {
   };
 }
 
-/** コンボで得点が増える（10 コンボごとに 1 倍ずつ、4 倍まで） */
-export const multiplier = (combo) => 1 + Math.min(3, Math.floor(combo / 10));
+/** 曲で戦うときの難しさ。敵の間隔（gap 秒）から、同時に 5 体くらい見える速さで降ろす */
+export function songParams(gap, count) {
+  return {
+    fall: Math.min(9, Math.max(3.4, 5.2 * gap)),
+    quota: count, every: gap, most: 12, waves: 1, rowSize: 0,
+    bossHp: 0, phrase: 0, bossFall: 34, minion: Infinity,
+  };
+}
+
+/** コンボで得点が増える（10 コンボごとに 1 倍ずつ、4 倍まで。カードで早くなることがある） */
+export const multiplier = (combo, step = 10) => 1 + Math.min(3, Math.floor(combo / step));
 
 /** ボスだけの戦いの星：倒しきって 1 つ、ハートを減らさずに 1 つ、外さずに 1 つ（倒しきっていなければ 0） */
 export const battleStars = (s) => (s.phase === 'won' ? 1 + Number(s.hearts === s.maxHearts) + Number(s.misses === 0) : 0);
 
 /**
  * @param o.rng         makeRng の乱数
- * @param o.make        () => 問題（生成器の make の結果。answer・key・prompt を持つ）
- * @param o.makePhrase  (n) => 問題の並び（同じ音部記号）。ボスのフレーズ
+ * @param o.make        (stage, { wave, i, minion }) => 問題（生成器の make の結果。answer・key・prompt を持つ）。i = 群れの中の順番
+ * @param o.makePhrase  (n, stage, k) => 問題の並び（同じ音部記号）。ボスのフレーズ。k = 何本めのフレーズか（0 から）
+ * @param o.waveQuota   (stage, wave) => その群れの敵の数（省けば stageParams のとおり）
+ * @param o.song        { notes: [{ t, x }], finale: [音の数, …], gap } 曲で戦う。t = 出る秒、x = 横の位置（0〜1）
+ * @param o.arts        しかけ（フェルマータ・特別な敵・カード）を入れるか
+ * @param o.rngArts     しかけの乱数
+ * @param o.autoFermata たまったフェルマータを、危ないときに自動で使うか
  * @param o.cols        横に並べられるパネルの数
  * @param o.rowH        パネルの高さ（降りる距離に対する割合）。重ならないように使う
  * @param o.bossH       ボスのパネルの高さ（同じく割合）
@@ -98,7 +123,7 @@ export const battleStars = (s) => (s.phase === 'won' ? 1 + Number(s.hearts === s
 export function makeBattle({
   rng, make, makePhrase, field = 'fall', cols = 4, rowH = 0.25, bossH = 0.3, bossTravel = 0.7, sway = 0.03,
   geo = null, speed = 1, stages = Infinity, hint = false, hearts = BATTLE.hearts, guard = BATTLE.guard, adapt = false,
-  first: firstStage = 1, bossOnly = false,
+  first: firstStage = 1, bossOnly = false, waveQuota = null, song = null, arts = false, rngArts = rng, autoFermata = false,
 }) {
   const around = field === 'around';
   const s = {
@@ -137,11 +162,28 @@ export function makeBattle({
     peeks: 0,
     pace: 1, // おまかせの速さの倍率（adapt のときだけ動く）
     w: null, // いまの群れの出来（おまかせ用）
+    songT: 0, // 曲の時計（秒）
+    // しかけ
+    arts,
+    gauge: 0, // フェルマータのたまり（0〜1）
+    slowUntil: -1, // この時刻までフェルマータ
+    fermatas: 0, // 使った回数
+    mods: freshMods(),
+    owned: {}, // 取ったカード { id: 枚数 }
+    cards: null, // いま選ぶカード（場面 'choice'）
+    specials: 0, // 倒した特別な敵の数
+    fullCombo: true, // 1 度も外さず、届かれていないか
   };
   const events = [];
   let nextId = 1;
-  let P = stageParams(firstStage, speed);
-  const refreshP = () => { P = stageParams(s.stage, speed * s.pace); };
+  const paramsOf = () => {
+    const p = song ? { ...songParams(song.gap, song.notes.length - song.finale.reduce((a, b) => a + b, 0)), bossHp: song.finale.length } : stageParams(s.stage, speed * s.pace);
+    if (waveQuota && !song) p.quota = waveQuota(s.stage, s.wave);
+    if (s.mods.slow !== 1) for (const k of ['fall', 'bossFall']) p[k] *= s.mods.slow;
+    return p;
+  };
+  let P = paramsOf();
+  const refreshP = () => { P = paramsOf(); };
   const newW = () => ({ kills: 0, breaches: 0, misses: 0, prog: [] });
   s.w = newW();
   /** 群れが終わったら、おまかせなら次の速さを決める */
@@ -171,12 +213,19 @@ export function makeBattle({
     s.spawned = 0;
     s.spawnLeft = 0.5;
     // 隊列：2 つめのウェーブは最初に、3 つめは途中で 1 度
-    s.rowPlan = s.wave === 2 ? [0] : s.wave === 3 ? [Math.floor(P.quota / 2)] : [];
+    s.rowPlan = song ? [] : s.wave === 2 ? [0] : s.wave === 3 ? [Math.floor(P.quota / 2)] : [];
     setPhase('wave');
   }
 
   function newEnemy(kind, x, y, extra = {}) {
-    const e = { id: nextId++, q: make(s.stage), kind, x, cx: x, y, born: s.t, alive: true, hinted: false, minion: !!s.boss, sway: rng.next() * Math.PI * 2, ...extra };
+    const minion = !!s.boss;
+    const at = { wave: s.wave, i: s.spawned, minion };
+    const e = { id: nextId++, q: make(s.stage, at), kind, x, cx: x, y, born: s.t, alive: true, hinted: false, minion, sway: rng.next() * Math.PI * 2, special: null, ...extra };
+    // 特別な敵。よろいの敵の次の音は、出たときに決めておく（倒す速さで問題の並びが変わらないように）
+    if (arts && !song && kind === 'drop' && !minion) {
+      e.special = pickSpecial(rngArts, s.stage);
+      if (e.special === 'armor') e.next = make(s.stage, { ...at, again: true });
+    }
     if (around) place(e);
     s.enemies.push(e);
     s.spawned++;
@@ -284,7 +333,31 @@ export function makeBattle({
     return true;
   }
 
+  /** 曲：時刻の来た音の敵を、音の高さに合わせた横の位置（空いている列）に出す。出せなければ曲の時計を止めて待つ */
+  function spawnSong(dt) {
+    if (s.spawned >= P.quota) return;
+    const n = song.notes[s.spawned];
+    s.songT += dt;
+    // 画面に誰もいなければ、長い休みは詰める
+    if (!live().length && n.t - s.songT > 0.8) s.songT = n.t - 0.8;
+    if (s.songT < n.t) return;
+    let ok = false;
+    if (live().length < P.most) {
+      if (around) ok = spawnAround();
+      else {
+        const free = freeCols(gap());
+        if (free.length) {
+          const want = n.x * s.cols - 0.5;
+          newEnemy('drop', colX(free.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a))), 0);
+          ok = true;
+        }
+      }
+    }
+    if (!ok) s.songT = n.t;
+  }
+
   function spawnTick(dt) {
+    if (song) return spawnSong(dt);
     if (s.spawned >= P.quota) return;
     s.spawnLeft -= dt;
     if (s.spawnLeft > 0) return;
@@ -344,6 +417,14 @@ export function makeBattle({
     s.hearts = Math.max(0, s.hearts - n);
     s.stageDamage += n;
     s.combo = 0;
+    if (s.hearts <= 0 && s.mods.revive > 0) {
+      // ダ・カーポ：1 度だけ立て直す。いる敵は少し待ってくれる
+      s.mods.revive--;
+      s.hearts = Math.min(2, s.maxHearts);
+      s.guardUntil = s.t + 3;
+      emit({ type: 'revive' });
+      return;
+    }
     if (s.hearts <= 0 && s.phase !== 'over') {
       setPhase('over');
       emit({ type: 'over' });
@@ -353,6 +434,7 @@ export function makeBattle({
   function breach(e) {
     e.alive = false;
     s.breaches++;
+    s.fullCombo = false;
     s.log.push({ q: e.q, id: null, ok: false, ms: null, how: 'breach', hinted: e.hinted });
     s.w.breaches++;
     // 減った直後は守られる（もとのオトバトルの「無敵時間」。隊列がまとめて届いても 1 つだけ）
@@ -370,7 +452,8 @@ export function makeBattle({
   const bossNear = () => (around ? s.boss.y : bossBottom());
   function newPhrase() {
     const b = s.boss;
-    b.phrase = makePhrase(P.phrase, s.stage);
+    const k = b.maxHp - b.hp;
+    b.phrase = makePhrase(song ? song.finale[k] : P.phrase, s.stage, k);
     b.idx = 0;
     b.seq = { t0: s.t, from: 0 }; // フラッシュ表示：この時刻から、from 番めの音から順に光る
   }
@@ -398,9 +481,10 @@ export function makeBattle({
       const q = b.phrase[b.idx];
       s.log.push({ q, id: null, ok: false, ms: null, how: 'breach' });
       s.breaches++;
+      s.fullCombo = false;
       b.y = 0;
-      emit({ type: 'bossBreach', boss: b });
-      hurt(2);
+      emit({ type: 'bossBreach', boss: b, n: s.mods.bossHurt });
+      hurt(s.mods.bossHurt);
     }
   }
 
@@ -414,21 +498,80 @@ export function makeBattle({
     const perfect = s.stageDamage === 0;
     if (perfect) bonus += 500 * s.stage;
     s.score += bonus;
-    const healed = !bossOnly && s.hearts < s.maxHearts;
-    if (healed) s.hearts++;
-    emit({ type: 'stageClear', stage: s.stage, bonus, perfect, healed });
+    const heal = bossOnly ? 0 : Math.min(s.mods.heal, s.maxHearts - s.hearts);
+    s.hearts += heal;
+    emit({ type: 'stageClear', stage: s.stage, bonus, perfect, healed: heal > 0 });
     s.boss = null;
     setPhase('clear', BATTLE.clear);
   }
 
+  // ---- しかけ：カードとフェルマータ ----
+  function offerCards() {
+    const cards = drawCards(rngArts, s.owned);
+    if (!cards.length) return nextStage();
+    s.cards = cards;
+    setPhase('choice', BATTLE.choiceWait);
+    emit({ type: 'cards', cards });
+  }
+  /** カードを選ぶ（i = 0〜2）。まだ選べない・その番号が無いなら null */
+  function choose(i) {
+    if (s.phase !== 'choice' || s.phaseLeft > 0 || !s.cards?.[i]) return null;
+    const card = cardById(s.cards[i]);
+    const hearts0 = s.mods.hearts;
+    card.apply(s.mods);
+    s.owned[card.id] = (s.owned[card.id] ?? 0) + 1;
+    if (s.mods.hearts > hearts0) {
+      s.maxHearts += s.mods.hearts - hearts0;
+      s.hearts += s.mods.hearts - hearts0;
+    }
+    s.cards = null;
+    const r = { type: 'card', card };
+    emit(r);
+    nextStage();
+    return r;
+  }
+  const fermataOn = () => s.t < s.slowUntil;
+  function charge(k = 1) {
+    if (!arts || fermataOn()) return;
+    const before = s.gauge;
+    s.gauge += FERMATA.per * s.mods.charge * k;
+    if (s.gauge > 0.999) s.gauge = 1; // 足し算の端数で、あとわずかに届かないことがないように
+    if (before < 1 && s.gauge >= 1) emit({ type: 'gaugeFull' });
+  }
+  /** フェルマータを使う。たまっていない・使えない場面なら false */
+  function fermata() {
+    if (!arts || s.gauge < 1 || fermataOn() || (s.phase !== 'wave' && s.phase !== 'boss')) return false;
+    s.gauge = 0;
+    s.fermatas++;
+    const sec = FERMATA.sec + s.mods.hold;
+    s.slowUntil = s.t + sec;
+    emit({ type: 'fermata', sec });
+    return true;
+  }
+
   // ---- 進める ----
-  function step(dt) {
+  function nextStage() {
+    s.stage++;
+    s.wave = 1;
+    s.stageDamage = 0;
+    refreshP();
+    if (bossOnly) setPhase('bossIntro', BATTLE.bossIntro);
+    else setPhase('intro', BATTLE.intro);
+  }
+
+  function step(real) {
     if (s.phase === 'over' || s.phase === 'won') return;
-    s.t += dt;
+    s.t += real;
+    if (s.phase === 'choice') {
+      s.phaseLeft -= real; // 選ぶまで待つ
+      return;
+    }
+    if (autoFermata && s.gauge >= 1 && ((s.boss && s.boss.y > 0.8) || live().some((e) => e.y > 0.8))) fermata();
+    const dt = fermataOn() ? real * FERMATA.slow : real;
     if (s.phase === 'intro' || s.phase === 'between' || s.phase === 'bossIntro' || s.phase === 'clear') {
       // 見出しのあいだも、残っている敵は降り続ける（ウェーブの間は 0 体のはず）
       moveEnemies(dt);
-      s.phaseLeft -= dt;
+      s.phaseLeft -= real;
       if (s.phaseLeft > 0 || s.phase === 'over') return;
       if (s.phase === 'intro' || s.phase === 'between') return startWave();
       if (s.phase === 'bossIntro') return startBoss();
@@ -438,19 +581,15 @@ export function makeBattle({
         emit({ type: 'won' });
         return;
       }
-      s.stage++;
-      s.wave = 1;
-      s.stageDamage = 0;
-      refreshP();
-      if (bossOnly) setPhase('bossIntro', BATTLE.bossIntro);
-      else setPhase('intro', BATTLE.intro);
-      return;
+      if (arts && !bossOnly && !song) return offerCards();
+      return nextStage();
     }
     if (s.phase === 'wave') {
       spawnTick(dt);
       moveEnemies(dt);
       if (s.phase === 'wave' && s.spawned >= P.quota && live().length === 0) {
         adaptPace();
+        if (song && !song.finale.length) return clearStage(); // 短い曲はボス無しで終わり
         if (s.wave < P.waves) {
           s.wave++;
           setPhase('between', BATTLE.between);
@@ -466,6 +605,8 @@ export function makeBattle({
 
   // ---- 答える ----
   function press(id, rank) {
+    // カード選び：ド・ミ・ソ が左から 1・2・3 枚め（マイクや MIDI 鍵盤でも選べる）
+    if (s.phase === 'choice') return choose([0, 4, 7].indexOf(((Number(id) % 12) + 12) % 12));
     if (s.phase !== 'wave' && s.phase !== 'boss') return null;
     if (s.t < s.jamUntil) return { type: 'jammed' };
     id = String(id);
@@ -495,23 +636,61 @@ export function makeBattle({
   function gain(base) {
     s.combo++;
     s.maxCombo = Math.max(s.maxCombo, s.combo);
-    const pts = Math.round(base * multiplier(s.combo));
+    const pts = Math.round(base * multiplier(s.combo, s.mods.comboStep) * (fermataOn() ? FERMATA.score : 1));
     s.score += pts;
     return pts;
   }
 
   function hitEnemy(e, id) {
+    const q = e.q;
+    const broke = e.special === 'armor' && !!e.next; // よろいが割れただけ（まだ倒れない）
+    if (!broke) kill(e);
+    // 早く倒すほど少し多め。近づいて音名が出てからのは半分
+    const pts = gain((100 + Math.round(60 * (1 - e.y) * s.mods.early)) * (e.hinted ? 0.5 : 1));
+    s.log.push({ q, id, ok: true, ms: (s.t - e.born) * 1000, how: 'hit', hinted: e.hinted });
+    const hinted = e.hinted;
+    if (broke) {
+      e.q = e.next;
+      e.next = null;
+      e.born = s.t; // 次の音はここから見える
+      e.hinted = false;
+    }
+    if (!hinted) charge();
+    const r = { type: 'hit', e, q, hinted, broke, pts, combo: s.combo };
+    emit(r);
+    if (!broke) afterKill(e);
+    return r;
+  }
+  function kill(e) {
     e.alive = false;
     s.enemies = s.enemies.filter((x) => x.alive);
     s.kills++;
     s.w.kills++;
     s.w.prog.push(e.y);
-    // 早く倒すほど少し多め。近づいて音名が出てからのは半分
-    const pts = gain((100 + Math.round(60 * (1 - e.y))) * (e.hinted ? 0.5 : 1));
-    s.log.push({ q: e.q, id, ok: true, ms: (s.t - e.born) * 1000, how: 'hit', hinted: e.hinted });
-    const r = { type: 'hit', e, pts, combo: s.combo };
-    emit(r);
-    return r;
+  }
+  /** 特別な敵とこだまの効き目 */
+  function afterKill(e) {
+    if (e.special) s.specials++;
+    if (e.special === 'gold') {
+      const heal = s.hearts < s.maxHearts;
+      if (heal) s.hearts++;
+      else charge(6);
+      emit({ type: 'gold', e, heal });
+    }
+    if (e.special === 'bomb') blast(e, 2, 'bomb');
+    if (s.mods.echo && s.combo % s.mods.echo === 0) blast(e, 1, 'echo');
+  }
+  /** e のまわりの敵を n 体まで巻きこむ（答えていないので、成績には数えない） */
+  function blast(e, n, why) {
+    const at = (x) => (around ? [x.px, x.py] : [x.x, x.y]);
+    const [x0, y0] = at(e);
+    const far = (x) => Math.hypot(at(x)[0] - x0, at(x)[1] - y0);
+    const list = live().sort((a, b) => (why === 'echo' ? b.y - a.y : far(a) - far(b))).slice(0, n);
+    for (const x of list) {
+      kill(x);
+      s.score += 50;
+    }
+    if (list.length) emit({ type: 'blast', why, from: e, list });
   }
 
   function hitBoss(id) {
@@ -519,6 +698,7 @@ export function makeBattle({
     const q = b.phrase[b.idx];
     const pts = gain(150);
     s.log.push({ q, id, ok: true, ms: null, how: 'boss' });
+    charge();
     b.idx++;
     // 絵のために、当たった時点のボスの位置とフレーズの長さを添える（このあと押し戻し・倒されることがある）
     const r = { type: 'boss', q, idx: b.idx - 1, pts, combo: s.combo, phraseDone: false, down: false, bossY: b.y, n: b.phrase.length };
@@ -534,7 +714,7 @@ export function makeBattle({
         clearStage();
         return r;
       }
-      b.y = Math.max(0, b.y - 0.12); // 弾ききると少し押し返す
+      b.y = Math.max(0, b.y - s.mods.push); // 弾ききると少し押し返す
       newPhrase();
     }
     emit(r);
@@ -542,10 +722,11 @@ export function makeBattle({
   }
 
   function miss(id) {
-    s.combo = 0;
+    s.combo = Math.floor(s.combo * s.mods.keep);
     s.misses++;
     s.w.misses++;
-    s.jamUntil = s.t + BATTLE.jam;
+    s.fullCombo = false;
+    s.jamUntil = s.t + BATTLE.jam * s.mods.jam;
     // まちがえた記録は、いちばん近い敵（読んでいたはずのもの）に付ける
     let blame = null;
     for (const e of live()) if (!blame || e.y > blame.y) blame = e;
@@ -577,6 +758,9 @@ export function makeBattle({
     step,
     press,
     peek,
+    choose,
+    fermata,
+    fermataLeft: () => Math.max(0, s.slowUntil - s.t),
     take: () => events.splice(0, events.length),
     params: () => P,
     jammed: () => s.t < s.jamUntil,

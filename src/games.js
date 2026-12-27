@@ -43,8 +43,10 @@ export const GAMES = [
   {
     id: 'battle', group: 'read', mode: 'battle', gen: 'reading', icon: 'battle',
     title: 'オトバトル',
-    lead: '降りてくる敵の五線を読み、その音を答えて撃ちます。ステージの最後はフレーズを持ったボス。四方から迫る戦い方、ボス練習、5体連戦もあります。',
-    modeDefaults: { play: 'story', boss: '1', field: 'fall', course: 'set', length: 's3', speed: 'normal', look: 'always', flashMs: 900, pad: 'keys', hint: false, colors: false, pitch: true },
+    lead: '降りてくる敵の五線を読み、その音を答えて撃ちます。ステージの最後はフレーズを持ったボス。音階や好きな曲（MIDI ファイル）でも戦えます。四方から迫る戦い方、ボス練習、5体連戦も。',
+    // ホームの札の下に出す近道
+    shortcuts: [['音階', 'scale', '#/game/battle?play=scale'], ['曲・MIDI', 'song', '#/game/battle?play=song'], ['ボス練習', 'battle', '#/game/battle?play=boss']],
+    modeDefaults: { play: 'story', boss: '1', keys: 'count', scaleType: 'grow', song: 'twinkle', part: 'auto', density: 'normal', slen: 'n64', sig: 'each', arts: true, groove: true, field: 'fall', course: 'set', length: 's3', speed: 'normal', look: 'always', flashMs: 900, pad: 'keys', hint: false, colors: false, pitch: true },
   },
   {
     id: 'tap', group: 'beat', mode: 'tap', gen: 'rhythmPattern', icon: 'tap',

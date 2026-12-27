@@ -21,7 +21,7 @@ const ease = (x) => 1 - (1 - x) ** 3;
 const FONT = 'system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif';
 const lerp = (a, b, k) => a + (b - a) * k;
 /** 音の高さの種類（0 = ド … 11 = シ）。音ごとの色に使う */
-const pcOf = (p) => (p && p.step != null ? ((midiOfStep(p.step, p.acc ?? 0) % 12) + 12) % 12 : null);
+const pcOf = (p) => (p && p.step != null ? ((midiOfStep(p.step, p.real ?? p.acc ?? 0) % 12) + 12) % 12 : null); // real = 調号で読むときの本当の変化
 // コンボの倍率ごとの砲台の光（×2 青・×3 紫・×4 金）
 const COMBO_GLOW = { 2: 'rgb(59 130 246)', 3: 'rgb(168 85 247)', 4: 'rgb(255 190 60)' };
 const DANGER = 0.72; // ここより砦に近いと、怪物が怒り、札の縁が赤く光る
@@ -35,9 +35,10 @@ const DANGER = 0.72; // ここより砦に近いと、怪物が怒り、札の�
  * @param o.field     'fall'（上から）か 'around'（四方から）
  * @param o.colors    音符を音ごとに色分けするか
  * @param o.answerLabel (id) => 答えた音の表示（外したときに、何と答えたかを見せる）
+ * @param o.sceneOf   (ステージ) => 景色の番号（省けばステージの番号のまま）
  * @param o.look      'always'（いつも見える）か 'flash'（現れて flashMs だけ見える。ボスのフレーズは 1 音ずつ光る）
  */
-export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 6, naming, field = 'fall', colors = false, answerLabel = (id) => id, look = 'always', flashMs = 900 }) {
+export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 6, naming, field = 'fall', colors = false, answerLabel = (id) => id, look = 'always', flashMs = 900, sceneOf = (n) => n }) {
   const flashSec = flashMs / 1000;
   const around = field === 'around';
   const ctx = canvas.getContext('2d');
@@ -72,6 +73,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
   let raysAt = { x: 0, y: 0 };
   let dim = 0; // ボス戦で景色を暗くする割合
   let shake = 0;
+  let hold = 0; // フェルマータの効き具合（0〜1。入り・終わりをなめらかに）
   let flash = 0; // 砦の赤い光
   let aim = -Math.PI / 2;
   let aimTo = -Math.PI / 2;
@@ -109,7 +111,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
   function buildScenery() {
     if (!G) return;
     const c = cannon();
-    scenery.build({ W, H, dpr, G, field, stage, dark: C.dark, cannon: { x: c.x, y: c.y, r: cannonR() } });
+    scenery.build({ W, H, dpr, G, field, stage: sceneOf(stage), dark: C.dark, cannon: { x: c.x, y: c.y, r: cannonR() } });
   }
   const layout = () => engineLayout(G);
 
@@ -210,19 +212,88 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     ctx.fill();
     ctx.shadowColor = 'transparent';
     const pulse = danger ? 0.55 + 0.45 * Math.sin(time * 9) : 0;
+    const sp = e.special && !(e.special === 'armor' && !e.next) ? e.special : null; // 割れたよろいは、もうふつうの敵
     ctx.lineWidth = danger ? 2.4 : 1.4;
     ctx.strokeStyle = border ?? (danger ? C.ng : C.line);
     if (danger && !border) ctx.globalAlpha = alpha * (0.45 + 0.55 * pulse);
     ctx.stroke();
     ctx.globalAlpha = alpha;
+    if (sp && !border) drawSpecial(sp, x0, y0, panelW, panelH, g);
     // 五線と音符（render/notation.js）
     const staffTop = y0 + ((span.hi - 8) / 2) * g + 1.2 * g;
     const yOf = notation.staff(x0 + g * 0.5, -x0 - g * 0.5, staffTop, e.q.prompt.clef, C.ink, g);
     const nx = x0 + panelW * 0.68;
-    if (reveal || enemyShown(e)) notation.note(nx, yOf, e.q.prompt, noteColor(e.q.prompt, C.ink), g);
+    if (reveal || enemyShown(e)) notation.note(nx, yOf, e.q.prompt, noteColor(e.q.prompt, C.ink), g, !!e.q.prompt.nat);
     else drawHidden(nx, yOf);
     monsters.front(0, 0, panelW, panelH, g, { body });
     if (e.hinted) label(e.q.reveal(naming), 0, panelH / 2 + 2, { size: Math.max(11, g * 1.25), color: C.ink, bg: C.surface2, alpha: 0.95 });
+    ctx.restore();
+  }
+
+  /** 特別な敵の札のふち飾りと、角の印（楽譜にはかけない） */
+  function drawSpecial(kind, x0, y0, w, h, g) {
+    const col = kind === 'gold' ? C.gold : kind === 'bomb' ? '#e0672a' : C.dark ? '#a9b4c6' : '#6d7a90';
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = kind === 'armor' ? Math.max(4, g * 0.5) : Math.max(2.5, g * 0.3);
+    if (kind === 'bomb') {
+      ctx.setLineDash([g * 0.9, g * 0.5]);
+      ctx.lineDashOffset = reduced ? 0 : -time * 24;
+    }
+    roundRect(x0, y0, w, h, g * 0.7);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // 角の印：金 = きらめき、花火 = 放射の線、よろい = 盾
+    const x = x0 + w - g * 0.4;
+    const y = y0 + g * 0.4;
+    const r = g * 1.05;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#fff';
+    ctx.lineCap = 'round';
+    if (kind === 'gold') sparkle(ctx, x, y, r * 0.62, '#fff');
+    else if (kind === 'bomb') {
+      ctx.lineWidth = Math.max(1.4, g * 0.16);
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.moveTo(x + Math.cos(a) * r * 0.22, y + Math.sin(a) * r * 0.22);
+        ctx.lineTo(x + Math.cos(a) * r * 0.66, y + Math.sin(a) * r * 0.66);
+      }
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.5, y - r * 0.5);
+      ctx.lineTo(x + r * 0.5, y - r * 0.5);
+      ctx.quadraticCurveTo(x + r * 0.5, y + r * 0.4, x, y + r * 0.68);
+      ctx.quadraticCurveTo(x - r * 0.5, y + r * 0.4, x - r * 0.5, y - r * 0.5);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** フェルマータ中：景色を青く沈め、砲台から時計の目盛りのような輪を広げる（敵の楽譜より後ろ） */
+  function drawHold() {
+    if (hold <= 0.01) return;
+    const c = cannon();
+    ctx.save();
+    ctx.fillStyle = C.dark ? 'rgb(70 110 220 / 0.2)' : 'rgb(40 80 200 / 0.13)';
+    ctx.globalAlpha = hold;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = C.dark ? 'rgb(170 200 255)' : 'rgb(50 90 190)';
+    ctx.lineWidth = 1.5;
+    const R = Math.hypot(W, H) * 0.75;
+    for (let i = 0; i < 4; i++) {
+      const k = reduced ? (i + 0.5) / 4 : (time * 0.16 + i / 4) % 1;
+      ctx.globalAlpha = hold * (1 - k) * 0.45;
+      ctx.setLineDash([3, 9]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.max(1, R * k), 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -302,7 +373,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
       // フラッシュ表示：まだ弾いていない音は、順に光るあいだだけ見える
       const k = (cur ? cur.t : 0) - seq.t0 - (i - seq.from) * flashSec;
       const shown = done || look !== 'flash' || (i >= seq.from && k >= 0 && k < flashSec);
-      if (shown) notation.note(x, yOf, q.prompt, noteColor(q.prompt, done ? C.ok : now ? C.focus : C.ink), g, nat[i]);
+      if (shown) notation.note(x, yOf, q.prompt, noteColor(q.prompt, done ? C.ok : now ? C.focus : C.ink), g, nat[i] || !!q.prompt.nat);
       else drawHidden(x, yOf);
       ctx.globalAlpha = 1;
     });
@@ -389,7 +460,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     ctx.restore();
   }
 
-  function drawBase(jammed, combo = 0) {
+  function drawBase(jammed, combo = 0, comboStep = 10) {
     const { g, baseY } = G;
     const sp = Math.max(3, g * 0.42);
     ctx.save();
@@ -419,7 +490,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     // 砲台
     const { x, y } = cannon();
     const r = cannonR();
-    const m = multiplier(combo);
+    const m = multiplier(combo, comboStep);
     // コンボの光（×2 青・×3 紫・×4 金）。速く回るほど倍率が高い
     if (m > 1 && !jammed) {
       const col = COMBO_GLOW[Math.min(4, m)];
@@ -593,12 +664,14 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     const { g, panelH, bossH } = G;
     if (ev.type === 'hit') {
       const { x, y } = posOf(ev.e);
-      const pc = pcOf(ev.e.q.prompt);
+      const pc = pcOf(ev.q.prompt);
       const ghost = { e: { ...ev.e }, life: 0.38, max: 0.38, hold: 0, color: C.ok, mood: 'dead' };
-      ghosts.push(ghost);
+      if (ev.broke) ev.e.wobble = 0.3; // よろいが割れただけ：敵は残る
+      else ghosts.push(ghost);
       const dur = shoot(x, y, () => {
-        impact(x, y, C.ok);
-        pop(ev.e.q.reveal(naming), x, y - panelH * 0.2, C.ok, Math.max(17, g * 2), 0.7);
+        impact(x, y, C.ok, ev.broke ? 0.6 : 1);
+        if (ev.broke) burst(x, y, C.dark ? ['#a9b4c6', '#dfe6f2'] : ['#6d7a90', '#a9b4c6'], 14, 1.1);
+        pop(ev.q.reveal(naming), x, y - panelH * 0.2, C.ok, Math.max(17, g * 2), 0.7);
         pop(`+${ev.pts}`, x, y + panelH * 0.3, C.sub, 13, 0.6);
         if (pc != null) ringLit[pc] = 1;
         shake = Math.max(shake, 0.08);
@@ -608,9 +681,10 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
       ghost.life += dur;
       ghost.max += dur;
       // コンボの倍率が上がったとき
-      if (ev.combo >= 10 && ev.combo % 10 === 0 && ev.combo <= 30) {
+      const cs = s.mods.comboStep;
+      if (ev.combo >= cs && ev.combo % cs === 0 && ev.combo <= cs * 3) {
         const p = aboveCannon();
-        pop(`コンボ ×${multiplier(ev.combo)}`, p.x, p.y - 14, C.gold, 20, 1.1);
+        pop(`コンボ ×${multiplier(ev.combo, cs)}`, p.x, p.y - 14, C.gold, 20, 1.1);
       }
     } else if (ev.type === 'boss') {
       if (s.boss || ev.down) {
@@ -680,6 +754,30 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
       ripple(x, y, C.dark ? 'rgb(200 180 255)' : 'rgb(110 80 140)', G.g * 5, 0.35, 1.5);
     } else if (ev.type === 'stageClear') {
       for (let i = 0; i < (reduced ? 1 : 5); i++) later.push({ at: time + 0.1 + i * 0.32, fn: firework });
+    } else if (ev.type === 'blast') {
+      // 巻きこんだ敵：花火（またはこだま）が広がって倒れる
+      const from = posOf(ev.from);
+      ripple(from.x, from.y, ev.why === 'bomb' ? '#f08a3c' : C.focus, G.g * 14, 0.5, 5);
+      if (ev.why === 'bomb') burst(from.x, from.y, ['#f08a3c', C.gold, '#e0452a'], 26, 1.5, { shape: 'spark', grav: 80, life: 0.9 });
+      for (const e of ev.list) {
+        ghosts.push({ e: { ...e }, life: 0.45, max: 0.45, color: C.gold, mood: 'dead' });
+        const p = posOf(e);
+        burst(p.x, p.y, C.gold, 12, 0.9, { shape: 'spark', grav: 100 });
+      }
+    } else if (ev.type === 'gold') {
+      const p = posOf(ev.e);
+      burst(p.x, p.y, C.gold, 22, 1, { shape: 'spark', grav: 60, life: 1 });
+      pop(ev.heal ? 'ハート +1' : 'フェルマータ +', p.x, p.y + panelH * 0.55, C.gold, 16, 1.1);
+    } else if (ev.type === 'fermata') {
+      const c = cannon();
+      ripple(c.x, c.y, C.dark ? 'rgb(170 200 255)' : 'rgb(50 90 190)', Math.max(W, H) * 0.7, 0.9, 6);
+    } else if (ev.type === 'gaugeFull') {
+      const c = cannon();
+      burst(c.x, c.y, C.gold, 16, 0.9, { shape: 'spark', grav: 60, life: 0.8 });
+    } else if (ev.type === 'revive') {
+      const c = cannon();
+      ripple(c.x, c.y, C.gold, Math.max(W, H) * 0.6, 1, 6);
+      burst(c.x, c.y, [C.gold, C.ok], 40, 1.4, { shape: 'spark', grav: 60, life: 1.2 });
     } else if (ev.type === 'peek') {
       const p = aboveCannon();
       pop('もう一度', p.x, p.y, C.sub, 15, 0.8);
@@ -698,6 +796,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     rays = Math.max(0, rays - dt / 1.4);
     aim += (aimTo - aim) * Math.min(1, dt * 14);
     dim += ((cur?.boss ? 1 : 0) - dim) * Math.min(1, dt * 1.5);
+    hold += ((cur && cur.t < cur.slowUntil ? 1 : 0) - hold) * Math.min(1, dt * 7);
     for (let i = 0; i < 12; i++) ringLit[i] = Math.max(0, ringLit[i] - dt * 1.4);
     for (const list of [ghosts, parts, pops, rings, cracks]) {
       for (let i = list.length - 1; i >= 0; i--) {
@@ -835,7 +934,8 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     // 景色（面ごと。ボス戦では少し暗く）
-    scenery.draw(ctx, dt, time, { dim });
+    scenery.draw(ctx, dt * (1 - 0.7 * hold), time, { dim });
+    drawHold();
     // 砦に近いところをうっすら赤く（ここまで来たら危ない）
     if (around) {
       const r0 = G.geo.ring;
@@ -873,7 +973,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
       const m = shake * 10;
       ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
     }
-    drawBase(jammed, s.combo);
+    drawBase(jammed, s.combo, s.mods.comboStep);
     ctx.restore();
     if (target) drawAim(s, target);
     if (heard !== undefined) drawHeard(heard);

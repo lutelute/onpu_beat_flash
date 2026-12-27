@@ -105,10 +105,11 @@ writeTone(rateWav, (440 * 48000) / 44100);
 writeChord(chordWav, [60, 64, 67]);
 
 // 開発中のフォルダ（dist）を書き換えないよう、別のところへビルドする
-const outDir = join(work, 'dist');
-await build({ logLevel: 'error', build: { outDir, emptyOutDir: true } });
-const server = await preview({ build: { outDir }, preview: { port: 5319, strictPort: true }, logLevel: 'error' });
-const BASE = 'http://localhost:5319/';
+const PORT = Number(process.env.E2E_PORT || 5319);
+const outDir = process.env.E2E_DIST || join(work, 'dist');
+if (!process.env.E2E_DIST) await build({ logLevel: 'error', build: { outDir, emptyOutDir: true } });
+const server = await preview({ build: { outDir }, preview: { port: PORT, strictPort: true }, logLevel: 'error' });
+const BASE = `http://localhost:${PORT}/`;
 
 const results = [];
 const errors = [];

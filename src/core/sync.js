@@ -6,6 +6,7 @@
 //   remote … アカウントにあるいまの中身（ほかの端末が進めているかもしれない）
 // この端末で増えた分（local − base）を remote に足す。こうすると、2 台で別々に練習しても、どちらの分も残る。
 import { validStat } from './settings.js';
+import { EXP_SPACE, isGrowthRecord } from './growth.js';
 
 export const CLOUD_APP = 'onpu-beat-flash';
 export const CLOUD_VERSION = 1;
@@ -114,15 +115,15 @@ export function merge3(base, local, remote) {
 /** 端末の記録（ログインする前のもの）をアカウントの記録に足す：成績は足し算、自己ベストは良いほう */
 export const addData = (account, extra) => merge3(emptyData(), extra, account);
 
-/** 答えた回数の合計と、自己ベストの数 */
+/** 答えた回数の合計と、自己ベストの数（経験値・課題・バッジの印は数えない） */
 export function countData(d) {
   let answers = 0;
-  for (const m of Object.values(d?.stats ?? {})) for (const s of Object.values(m)) answers += num(s?.n);
-  return { answers, bests: Object.keys(d?.records ?? {}).length };
+  for (const [space, m] of Object.entries(d?.stats ?? {})) if (space !== EXP_SPACE) for (const s of Object.values(m)) answers += num(s?.n);
+  return { answers, bests: Object.keys(d?.records ?? {}).filter((k) => !isGrowthRecord(k)).length };
 }
 export const isEmptyData = (d) => {
   const c = countData(d);
-  return c.answers === 0 && c.bests === 0;
+  return c.answers === 0 && c.bests === 0 && !Object.keys(d?.records ?? {}).length && !Object.keys(d?.stats?.[EXP_SPACE] ?? {}).length;
 };
 
 /**

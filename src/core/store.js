@@ -9,6 +9,7 @@
 // 設定はいつも端末のもの（音量・マイク・鍵盤の答え方などは端末ごとに違うので、アカウントには入れない）。
 import { sanitizeSettings } from './settings.js';
 import { GLOBAL_DEFAULTS, globalFields } from './globals.js';
+import { EXP_SPACE } from './growth.js';
 import { normalizeData, emptyData, merge3, addData, countData, sameData, betterRecord } from './sync.js';
 
 const KEY = 'onpu-beat-flash.v1';
@@ -148,7 +149,13 @@ export function saveSettings(bucket, id, values) {
 }
 
 // ---- 成績 ----
+const answerListeners = [];
+/** 答えを記録するたびに呼ばれる（きょうの課題を数える。core/progress.js）。before は記録する前に呼ばれる */
+export function onAnswer(fn, before) {
+  answerListeners.push({ fn, before });
+}
 export function recordAnswer(space, key, { ok, ms, given }) {
+  for (const l of answerListeners) l.before?.();
   const sp = (cur().stats[space] ||= {});
   const s = (sp[key] ||= { n: 0, ok: 0, ms: 0, msN: 0, conf: {} });
   s.n++;
@@ -161,12 +168,27 @@ export function recordAnswer(space, key, { ok, ms, given }) {
   } else if (given != null) {
     s.conf[given] = (s.conf[given] || 0) + 1;
   }
+  for (const l of answerListeners) l.fn(space, ok);
   touchData();
 }
+/** 答えの記録とは別に、経験値になる正解の数を足す（なぞって採点など。core/growth.js） */
+export function addExp(from, n) {
+  if (!(n > 0)) return;
+  const sp = (cur().stats[EXP_SPACE] ||= {});
+  const s = (sp[from] ||= { n: 0, ok: 0, ms: 0, msN: 0, conf: {} });
+  s.n += Math.round(n);
+  s.ok += Math.round(n);
+  touchData();
+}
+/** いまの成績と記録（読むだけ。書き換えない） */
+export const currentData = () => ({ stats: cur().stats, records: cur().records });
 export const statsOf = (space) => cur().stats[space] || {};
 export function resetStats(space) {
-  if (space) delete cur().stats[space];
-  else cur().stats = {};
+  if (space) {
+    // 苦手な音の記録は消すが、正解した数は経験値に残す（レベルが下がらないように）
+    addExp('past', Object.values(cur().stats[space] ?? {}).reduce((t, s) => t + s.ok, 0));
+    delete cur().stats[space];
+  } else cur().stats = {};
   touchData();
 }
 

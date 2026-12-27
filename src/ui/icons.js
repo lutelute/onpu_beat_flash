@@ -41,6 +41,13 @@ const DRAW = {
   play: () => svg(`<path d="M17 12 L36 24 L17 36 Z" fill="currentColor"/>`),
   // 戻る・もう一度
   replay: () => svg(`<path d="M12 22 A13 13 0 1 1 15 33"/><path d="M8 15 L12 23 L20 19"/>`),
+  // フェルマータ（オトバトルの必殺）
+  fermata: () => svg(fill(glyphPath('fermataAbove', 7.6, 34, 52))),
+  // 芽の出た音符（腕前）
+  growth: () => svg(`${head(19, 36, 0.95)}<line x1="24.4" x2="24.4" y1="35" y2="13"/><path d="M24.4 21 C31 21 37 17 38 9 C30 9 25 13 24.4 21 Z" fill="currentColor" stroke="none" opacity="0.75"/><path d="M24.4 14 C19 14 14.5 11 13.5 5 C19.5 5 23.5 8 24.4 14 Z" fill="currentColor" stroke="none" opacity="0.5"/>`),
+  // 音階・曲（オトバトルの近道）
+  scale: () => svg(`${staff([14, 21, 28, 35], 5, 43)}${head(12, 35, 0.68)}${head(22, 28, 0.68)}${head(32, 21, 0.68)}${head(41, 14, 0.68)}`),
+  song: () => svg(`${head(14, 36, 0.85)}${head(33, 32, 0.85)}<path d="M18.8 35 V13 L37.8 9 V31" /><path d="M18.8 19 L37.8 15" />`),
   pause: () => svg(`<rect x="14" y="12" width="6.5" height="24" rx="2" fill="currentColor" stroke="none"/><rect x="27.5" y="12" width="6.5" height="24" rx="2" fill="currentColor" stroke="none"/>`),
   // 照準の中の音符（オトバトル）
   // チューナーの針

@@ -178,7 +178,11 @@ function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, dec
       return;
     }
     const ok = log.filter((r) => r.ok).length;
-    score.innerHTML = `<b class="ok">○ ${ok}</b>　<b class="ng">× ${log.length - ok}</b>`;
+    // 5 問続けて正解したら「n 連続」（続けるほど色が変わる）
+    let row = 0;
+    while (row < log.length && log[log.length - 1 - row].ok) row++;
+    const run = row >= 5 ? `<span class="row-n" data-lv="${Math.min(3, Math.floor(row / 10))}">${row}連続</span>` : '';
+    score.innerHTML = `${run}<b class="ok">○ ${ok}</b>　<b class="ng">× ${log.length - ok}</b>`;
     if (len.count) {
       progress.textContent = `${asked} / ${len.count}`;
       bar.firstChild.style.width = `${(100 * log.length) / len.count}%`;

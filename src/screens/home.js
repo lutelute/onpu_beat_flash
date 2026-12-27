@@ -5,6 +5,9 @@ import { getSettings, canSave } from '../core/store.js';
 import { icon } from '../ui/icons.js';
 import { bannerArt } from '../art/banner.js';
 import { account, onAccount } from '../account/account.js';
+import { growth, quests } from '../core/progress.js';
+import { titleOf } from '../core/growth.js';
+import { levelBar, questItems } from '../ui/growthBits.js';
 
 export function mountHome(root, { life }) {
   // アカウントの札：ログインの状態は少し遅れて分かるので、分かったら書き換える
@@ -19,10 +22,24 @@ export function mountHome(root, { life }) {
   };
   showAcct(account());
   onAccount(showAcct, life);
+  // 腕前ときょうの課題。ログインやほかの端末の分の取り込みで変わるので、そのとき書き換える
+  const today = h('section', { class: 'card today' });
+  const drawToday = () => {
+    const g = growth();
+    const list = quests();
+    const left = list.filter((q) => !q.done).length;
+    today.replaceChildren(
+      h('a', { class: 'today-lv', href: '#/growth', 'aria-label': '腕前を見る' }, levelBar(g, titleOf(g.level)), h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
+      h('h2', {}, 'きょうの課題', h('small', {}, left ? `あと ${left} つ` : '3つとも達成'), g.streak ? h('span', { class: 'streak' }, `${g.streak}日つづけて`) : null),
+      questItems(list));
+  };
+  drawToday();
+  onAccount(drawToday, life);
   root.replaceChildren(...[
     hero(),
     loggedOut,
     canSave() ? null : h('p', { class: 'notice' }, 'このブラウザでは記録を保存できません（プライベートブラウズなど）。練習はできますが、閉じると記録は消えます。'),
+    today,
     // ゲームは段ごとに 1 列の一覧（左右に並べると、目が行き来して選びにくい）
     ...GROUPS.map((grp) =>
       h('section', { class: 'group' },
@@ -34,6 +51,7 @@ export function mountHome(root, { life }) {
       h('h2', {}, '調べる'),
       h('div', { class: 'gamelist small' },
         link('#/guide', 'guide', '読み方ガイド', '音部記号ごとの早見表と、テノール記号の読み方のコツ'),
+        link('#/growth', 'growth', '腕前', 'レベル・続けた日のカレンダー・バッジ'),
         link('#/stats', 'stats', '苦手な音・成績', 'どの音を間違えやすいか、どれに時間がかかるか'),
         link('#/settings', 'settings', '設定', '音名の呼び方・音量・明るさ・MIDI 鍵盤・マイク'),
         acct,
@@ -86,5 +104,8 @@ const link = (href, ico, title, lead, tone = 'neutral') => row(href, ico, title,
 function card(game) {
   const gen = genOf(game);
   const s = getSettings('gen', gen.id, gen.defaults, gen.fields);
-  return row(`#/game/${game.id}`, game.icon, game.title, `${game.lead.split('。')[0]}。`, game.id, gen.summary(s).split('／'));
+  const main = row(`#/game/${game.id}`, game.icon, game.title, `${game.lead.split('。')[0]}。`, game.id, gen.summary(s).split('／'));
+  if (!game.shortcuts) return main;
+  return h('div', { class: 'with-short' }, main,
+    h('div', { class: 'shortcuts', dataset: { tone: game.id } }, game.shortcuts.map(([label, ico, href]) => h('a', { class: 'short', href }, h('span', { class: 'ico', html: icon(ico) }), label))));
 }

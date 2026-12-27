@@ -2,6 +2,7 @@
 // 流れ：（お手本）→ 1 小節数える → 旋律。どのオクターブで歌っても弾いても同じ点になる
 import { h } from '../ui/dom.js';
 import { getSettings, saveSettings, globalSettings, setGlobal, getRecord, offerRecord } from '../core/store.js';
+import { addExp, note } from '../core/progress.js';
 import { audioReady, audioNow, clickAt, playEventsAt, stopAll, outputDelay } from '../render/audio.js';
 import { enableMic, micStatus, onMicStatus, onMicFrame } from '../ui/mic.js';
 import { makeMelody, melodyById, keyById } from '../core/melodies.js';
@@ -273,6 +274,12 @@ export function mountSing(root, { game, gen, life, query }) {
     // 何も聞こえなかったとき（マイクが外れていたなど）は記録しない
     const heard = r.notes.some((n) => n.near > 0);
     const isNew = heard && offerRecord(key, r.total);
+    // 答えの記録は無いので、なぞれた音の数を経験値に
+    const sung = heard ? Math.round((r.notes.length * Math.max(0, r.pitch ?? 0)) / 100) : 0;
+    if (sung) {
+      note('ok', sung);
+      addExp('sing', sung);
+    }
     const rec = getRecord(key);
     const advice = adviceOf(r, label, tol);
     const pct = (x) => (x == null ? '—' : `${Math.round(x)}`);

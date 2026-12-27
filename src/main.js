@@ -6,6 +6,7 @@
 //   #/about       このアプリについて
 //   #/account     アカウント（ログイン・記録をアカウントと合わせる）
 //   #/tuner       チューナー
+//   #/growth      腕前（レベル・きょうの課題・バッジ）
 import './style.css';
 import { h, makeLife } from './ui/dom.js';
 import { MODES, gameById, genOf } from './games.js';
@@ -16,6 +17,7 @@ import { mountAbout } from './screens/about.js';
 import { mountSettings } from './screens/settings.js';
 import { mountAccount } from './screens/account.js';
 import { mountTuner } from './screens/tuner.js';
+import { mountGrowth } from './screens/growth.js';
 import { initAccount, account, onAccount } from './account/account.js';
 import { icon } from './ui/icons.js';
 import { globalSettings } from './core/store.js';
@@ -76,6 +78,7 @@ const PAGES = {
   settings: { title: '設定', mount: mountSettings },
   account: { title: 'アカウント', mount: mountAccount },
   tuner: { title: 'チューナー', mount: mountTuner },
+  growth: { title: '腕前', mount: mountGrowth },
 };
 
 let life = null;

@@ -1,7 +1,7 @@
 {
   "name": "onpu-beat-flash",
   "private": true,
-  "version": "1.7.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5317",
@@ -9,11 +9,12 @@
     "preview": "vite preview",
     "test": "node --test tests/*.test.js",
     "e2e": "node tests/e2e/smoke.mjs",
+    "e2e:all": "node tests/e2e/all.mjs",
     "e2e:mic": "node tests/e2e/mic.mjs",
     "e2e:account": "node tests/e2e/account.mjs",
     "e2e:emu": "npx -y firebase-tools@15 emulators:exec --config tests/e2e/emu/firebase.json --project demo-tsuri-sugoroku --only auth,firestore \"node tests/e2e/account-emu.mjs\"",
     "e2e:share": "npx -y firebase-tools@15 emulators:exec --config tests/e2e/emu/firebase.json --project demo-tsuri-sugoroku --only auth,firestore \"node tests/e2e/share.mjs\"",
-    "check": "npm test && npm run e2e && npm run e2e:account",
+    "check": "npm test && npm run e2e:all",
     "bench:fetch": "node scripts/mic-bench/fetch.mjs",
     "bench:mic": "node scripts/mic-bench/run.mjs",
     "bench:chords": "node scripts/mic-bench/chords.mjs",

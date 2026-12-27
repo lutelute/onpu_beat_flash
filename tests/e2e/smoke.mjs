@@ -1,10 +1,15 @@
 // ブラウザで全部のゲームを通しで動かす確認（本番と同じビルドを使う）
 //   npm run e2e            画面を出さずに走らせる
 //   HEADFUL=1 npm run e2e  画面を出して走らせる
+//   E2E_PART=2/3           場面を 3 つに分けた 2 つめだけ（どの場面も、前の場面に頼らないこと）
 // 手元の Google Chrome を使う（CHROME=/path/to/chrome で変えられる）
 import { build, preview } from 'vite';
 import puppeteer from 'puppeteer-core';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SONGS, planSong } from '../../src/core/songs.js';
+import { SPEEDS } from '../../src/core/battleEngine.js';
 
 const CHROME = process.env.CHROME || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -19,9 +24,11 @@ if (!CHROME) {
 const KEY = 'onpu-beat-flash.v1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-await build({ logLevel: 'error' });
-const server = await preview({ preview: { port: 5318, strictPort: true }, logLevel: 'error' });
-const BASE = 'http://localhost:5318/';
+const PORT = Number(process.env.E2E_PORT || 5318);
+const outDir = process.env.E2E_DIST; // 作ってあるビルドを使う（tests/e2e/all.mjs）
+if (!outDir) await build({ logLevel: 'error' });
+const server = await preview({ ...(outDir ? { build: { outDir } } : {}), preview: { port: PORT, strictPort: true }, logLevel: 'error' });
+const BASE = `http://localhost:${PORT}/`;
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -36,6 +43,7 @@ const page = await browser.newPage();
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 // 偽の MIDI 鍵盤（Web MIDI の代わり）。window.__midi.plug(名前) でつなぎ、send(番号) で鍵盤を押したことにする
 await page.evaluateOnNewDocument(() => {
+  window.__ONPU_E2E__ = true; // オトバトルの中を見られるようにする（window.__battle）
   const inputs = new Map();
   const fake = {
     access: null,
@@ -65,8 +73,10 @@ async function open(hash, store) {
     if (v === undefined) localStorage.removeItem(k);
     else localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
   }, KEY, store);
+  // 開いているアプリは古い設定を覚えている。いちど別の URL で開き直して、書いた中身を読ませてから目当ての画面へ行く
+  // （# だけ変えると、開いたままのアプリが古い設定を保存し直すことがある）
+  await page.goto(`${BASE}?e2e`, { waitUntil: 'load' });
   await page.goto(`${BASE}${hash}`, { waitUntil: 'load' });
-  await page.reload({ waitUntil: 'load' });
 }
 const start = () => page.click('.actions.sticky .btn.primary');
 // フラッシュの答えのボタンは光らせる前から薄く置いてあるので、答える段階（.below.waiting が消える）を待つ
@@ -81,12 +91,15 @@ async function waitFor(fn, ms = 15000, step = 50) {
   return false;
 }
 
-async function scenario(name, fn) {
+const [part, parts] = (process.env.E2E_PART || '1/1').split('/').map(Number);
+let nth = 0;
+async function scenario(name, fn, limit = 90) {
+  if (nth++ % parts !== part - 1) return;
   const before = errors.length;
   const t = Date.now();
   try {
     // 1 つの場面は 90 秒まで（止まったらどこで止まったか分かるように）
-    await Promise.race([fn(), sleep(90000).then(() => { throw new Error('90 秒たっても終わらない'); })]);
+    await Promise.race([fn(), sleep(limit * 1000).then(() => { throw new Error(`${limit} 秒たっても終わらない`); })]);
     const newErr = errors.slice(before);
     if (newErr.length) throw new Error(newErr.join('\n'));
     results.push([name, true]);
@@ -99,6 +112,14 @@ async function scenario(name, fn) {
 const expect = (cond, msg) => {
   if (!cond) throw new Error(msg);
 };
+
+/** 四分音符を並べただけの MIDI ファイル（120 で 1 拍 0.5 秒） */
+function tinyMidi(notes) {
+  const track = notes.flatMap((n) => [0, 0x90, n, 90, 96, 0x80, n, 0]);
+  track.push(0, 0xff, 0x2f, 0);
+  const len = [24, 16, 8, 0].map((s) => (track.length >> s) & 255);
+  return new Uint8Array([...'MThd'].map((c) => c.charCodeAt(0)).concat([0, 0, 0, 6, 0, 0, 0, 1, 0, 96], [...'MTrk'].map((c) => c.charCodeAt(0)), len, track));
+}
 
 const base = (patch = {}) => ({
   global: { naming: 'doremi', sound: true, keyHints: true, volume: 0.7 },
@@ -377,9 +398,7 @@ await scenario('オトバトル（四方から・だんだん広がる・照準�
 });
 
 await scenario('記録の画面', async () => {
-  // 直前のリズムの成績が残っている前提
-  await page.goto(`${BASE}#/stats`, { waitUntil: 'load' });
-  await page.reload({ waitUntil: 'load' });
+  await open('#/stats', base({ stats: { read: { 'tenor:30:0': { n: 20, ok: 12, ms: 9000, msN: 12, conf: {} }, 'tenor:31:0': { n: 9, ok: 9, ms: 7000, msN: 9, conf: {} } } } }));
   expect((await count('.bd-staff svg')) >= 1, '譜読みの記録の五線が出ない');
   expect((await count('section.card .bd-table tbody tr')) >= 1, '苦手な順の表が出ない');
 });
@@ -575,6 +594,143 @@ await scenario('オトバトル（フラッシュ・おまかせ）：音符が�
   expect(res.includes('もう一度見た') && res.includes('最後の速さ') && res.includes('おまかせ'), '結果にフラッシュ・おまかせの数字が無い');
   const peeks = await page.$eval('.result-line [data-k="もう一度見た"] b', (e) => e.textContent).catch(() => null);
   expect(peeks === '2', `もう一度見た回数が 2 でない: ${peeks}`);
+});
+
+// ---- 2.0.0：音階・曲・しかけ・腕前 ----
+const LETTER = { 0: 'c', 2: 'd', 4: 'e', 5: 'f', 7: 'g', 9: 'a', 11: 'b' };
+const scoreNow = () => page.$eval('.scoreline b', (e) => Number(e.textContent.replace(/\D/g, ''))).catch(() => -1);
+/** その音の敵が来るまで待って撃つ（来ていないうちに押すと、外したことになる） */
+async function shoot(pc, ready) {
+  await waitFor(ready, 12000, 30);
+  const was = await scoreNow();
+  await page.keyboard.press(LETTER[pc]);
+  return waitFor(async () => (await scoreNow()) !== was, 1500, 20);
+}
+/** いちばん近い敵（ボスなら次の音）の答えを読んで、その鍵盤のキーを押し続ける。done() が真になるまで */
+async function playUntil(done, ms) {
+  return waitFor(async () => {
+    if (await done()) return true;
+    const pc = await page.evaluate(() => {
+      const s = window.__battle.b.s;
+      const q = s.phase === 'boss' && s.boss ? s.boss.phrase[s.boss.idx] : s.phase === 'wave' ? s.enemies.filter((e) => e.y > 0.03).sort((a, b) => b.y - a.y)[0]?.q : null;
+      return q ? q.answer : null;
+    });
+    if (pc != null) await page.keyboard.press(LETTER[pc]);
+    return false;
+  }, ms, 60);
+}
+const quit = async () => {
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => [...document.querySelectorAll('.battle-pause .btn')].find((b) => b.textContent.includes('やめる')).click());
+  expect(await waitFor(async () => !!(await page.$('.result'))), '結果の画面にならない');
+};
+
+await scenario('オトバトル（音階）：近道から開くと調を選べて、ハ長調を下から順に撃てる。フェルマータも使える', async () => {
+  await open('#/game/battle?play=scale', base({
+    gen: { reading: { clefs: ['treble'], range: 'staff', accidentals: 'none', answer: 'name', weak: false } },
+    mode: { battle: { field: 'fall', length: 's3', speed: 'slow', pad: 'keys', sig: 'key' } },
+  }));
+  expect((await page.$eval('[data-fk="play"].on', (e) => e.dataset.oid)) === 'scale', '音階が選ばれていない');
+  expect((await count('[data-fk="keys"]')) === 1 && (await count('[data-fk="range"]')) === 0, '音階の設定になっていない');
+  await start();
+  expect(await waitFor(async () => ((await text('.runbar .progress')) ?? '').includes('ハ長調'), 5000), '調の名前が出ない');
+  expect(await waitFor(async () => ((await text('.battle-notice')) ?? '').includes('調号'), 3000), '調号が出ない');
+  // 群れ 1 は上り、群れ 2 は下り。敵は音階の順に出てくる
+  const hits = () => page.evaluate(() => window.__battle.b.s.log.filter((r) => r.ok).map((r) => Number(r.q.answer)));
+  expect(await playUntil(async () => (await hits()).length >= 8, 60000), '1 つめの群れを倒しきれない');
+  expect(JSON.stringify((await hits()).slice(0, 8)) === '[0,2,4,5,7,9,11,0]', `ハ長調の上りの順でない：${await hits()}`);
+  expect(await playUntil(async () => !!(await page.$('.fermata-btn.full')), 60000), 'フェルマータがたまらない');
+  // 群れの合間は効かないので、敵がいるときに押す
+  expect(await waitFor(async () => {
+    if (await page.evaluate(() => window.__battle.b.s.enemies.some((e) => e.alive))) await page.keyboard.press('Enter');
+    return !!(await page.$('.fermata-btn.active'));
+  }, 15000, 200), 'Enter でフェルマータにならない');
+  await quit();
+  const res = await text('.result');
+  expect(res.includes('ハ長調') && res.includes('フェルマータ') && !!(await page.$('.growth-strip')), `結果が違う：${res}`);
+}, 120);
+
+await scenario('オトバトル（曲）：きらきら星を順番どおりに弾ききると「完全な演奏」になり、曲の一覧と腕前に残る', async () => {
+  const mode = { play: 'song', song: 'twinkle', density: 'normal', slen: 'n32', speed: 'fast', field: 'fall', pad: 'keys' };
+  await open('#/game/battle', base({ gen: { reading: { clefs: ['treble'], range: 'staff', accidentals: 'none', answer: 'name', weak: false } }, mode: { battle: mode } }));
+  await start();
+  const plan = planSong(SONGS.find((s) => s.id === 'twinkle'), { density: mode.density, length: mode.slen, rate: 1 / SPEEDS.fast });
+  const hits = () => page.evaluate(() => window.__battle.b.s.log.filter((r) => r.ok).map((r) => Number(r.q.answer)));
+  expect(await playUntil(async () => (await hits()).length >= plan.notes.length, 80000), '曲を弾ききれない');
+  expect(JSON.stringify(await hits()) === JSON.stringify(plan.notes.map((n) => n.midi % 12)), `曲の順番どおりでない：${await hits()}`);
+  expect(await waitFor(async () => !!(await page.$('.result')), 9000), '曲が終わっても結果の画面にならない');
+  const res = await text('.result');
+  expect(res.includes('完全な演奏！') && res.includes('100%') && res.includes('きらきら星') && res.includes('初演'), `結果が違う：${res}`);
+  await page.evaluate(() => { location.hash = '#/growth'; });
+  expect(await waitFor(async () => (await count('.bdg.got')) >= 2, 4000), 'バッジが付いていない');
+  await page.evaluate(() => { location.hash = '#/game/battle'; });
+  expect(await waitFor(async () => ((await page.$eval('select[data-fk="song"]', (e) => e.selectedOptions[0].textContent).catch(() => '')).includes('★')), 4000), '曲の一覧に ★ が付かない');
+});
+
+await scenario('オトバトル（しかけ）：ステージをクリアするとカードが 3 枚出て、選ぶと次のステージへ進む', async () => {
+  await open('#/game/battle', base({
+    gen: { reading: { clefs: ['treble'], range: 'staff', accidentals: 'none', answer: 'name', weak: false } },
+    mode: { battle: { play: 'story', field: 'around', course: 'set', length: 's3', speed: 'normal', pad: 'keys' } },
+  }));
+  await start();
+  const cleared = await playUntil(async () => !!(await page.$('.battle-cards:not([hidden])')), 110000);
+  expect(cleared, 'カードが出ない');
+  expect((await count('.art-card')) === 3, 'カードが 3 枚でない');
+  const name = await text('.art-card:nth-child(2) .ac-name i');
+  // 出てすぐ（0.7 秒）は、押しても選ばれない
+  expect(await waitFor(async () => {
+    if (!(await page.$('.battle-cards:not([hidden])'))) return true;
+    await page.keyboard.press('2');
+    return false;
+  }, 6000, 300), '2 を押してもカードが選べない');
+  expect(await waitFor(async () => ((await text('.runbar .progress')) ?? '').includes('ステージ 2'), 5000), '次のステージに進まない');
+  await quit();
+  expect(((await text('.owned')) ?? '').includes(name), '結果に取ったカードが無い');
+}, 120);
+
+await scenario('オトバトル（曲）：MIDI ファイルを読み込むと一覧に入り、その曲で遊べる。共有はできず、消せる', async () => {
+  await open('#/game/battle?play=song', base());
+  const dir = mkdtempSync(join(tmpdir(), 'onpu-midi-'));
+  try {
+    const path = join(dir, 'ためしの曲.mid');
+    writeFileSync(path, tinyMidi([60, 62, 64, 65, 67, 65, 64, 62, 60, 64, 67, 72]));
+    await (await page.$('.song-tools input[type=file]')).uploadFile(path);
+    const picked = () => page.$eval('select[data-fk="song"]', (e) => e.selectedOptions[0].textContent).catch(() => '');
+    expect(await waitFor(async () => (await picked()).includes('ためしの曲'), 5000), `読み込んだ曲が選ばれない：${await picked()}`);
+    await page.click('.actions.sticky .iconbtn');
+    expect(await waitFor(async () => ((await text('.toast')) ?? '').includes('共有できません'), 3000), '読み込んだ曲を共有できてしまう');
+    // 読み込み直しても残っている
+    await sleep(300);
+    await page.reload({ waitUntil: 'load' });
+    expect(await waitFor(async () => (await picked()).includes('ためしの曲'), 5000), '読み込んだ曲が残っていない');
+    await start();
+    expect(await waitFor(async () => ((await text('.runbar .progress')) ?? '').includes('ためしの曲'), 5000), '曲の名前が出ない');
+    expect(await waitFor(() => shoot(0, async () => true), 12000, 100), '1 つめの音（ド）が倒せない');
+    await quit();
+    await page.evaluate(() => [...document.querySelectorAll('.result-actions .btn')].find((b) => b.textContent.includes('設定を変える')).click());
+    await waitFor(async () => !!(await page.$('.song-tools .linkbtn.danger')));
+    await page.click('.song-tools .linkbtn.danger');
+    expect(await waitFor(async () => (await picked()).includes('きらきら星'), 3000), '消しても選ばれたまま');
+    // 壊れたファイルは、読めないと言う
+    writeFileSync(path, 'not a midi file');
+    await (await page.$('.song-tools input[type=file]')).uploadFile(path);
+    expect(await waitFor(async () => /MIDI|読め/.test((await page.$$eval('.toast', (es) => es.map((e) => e.textContent).join(' ')).catch(() => ''))), 3000), '読めない知らせが出ない');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await scenario('腕前：ホームに課題が 3 つ出て、終えると達成になり、レベル・カレンダー・バッジに出る', async () => {
+  await open('#/', base({ stats: { read: { 'tenor:30:0': { n: 150, ok: 140, ms: 0, msN: 0, conf: {} } } } }));
+  expect((await count('.today .quests li')) === 3, '課題が 3 つ出ない');
+  expect((await count('.shortcuts .short')) === 3, 'オトバトルの近道が出ない');
+  await page.click('.today-lv');
+  expect(await waitFor(async () => !!(await page.$('.level-card')), 3000), '腕前の画面が開かない');
+  expect(((await text('.level-card')) ?? '').includes('140'), '正解の数が合わない');
+  expect((await count('.badges .bdg')) === 24 && (await count('.bdg.got')) >= 1, 'バッジが出ない');
+  expect((await count('.cal-d')) === 35 && (await count('.cal-d.now')) === 1, 'カレンダーが出ない');
+  const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(sw <= cw, `腕前が横にはみ出す（${sw} > ${cw}）`);
 });
 
 await scenario('スマホの幅で、どのゲームの設定の画面も横にはみ出さない', async () => {

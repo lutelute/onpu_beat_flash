@@ -6,6 +6,9 @@ import { settingsForm } from '../ui/form.js';
 import { shareURL, shareLink } from './share.js';
 import { staffSVG, COLOR } from '../render/staff.js';
 import { icon } from '../ui/icons.js';
+import { toast } from '../ui/toast.js';
+import { growthStrip } from '../ui/growthBits.js';
+import { played, settle } from '../core/progress.js';
 import { CLEFS, CLEF_ORDER, letterIndex, spelledName } from '../core/music.js';
 
 /** ゲームの中の場面。CSS が見た目を変える（run のときはヘッダーを隠して五線を大きく） */
@@ -107,12 +110,14 @@ export function summary(log) {
  * @param o.set    (patch) => void      { gs } か { ms } を保存
  * @param o.info   () => string         自己ベストなどの一行
  * @param o.onStart () => void
+ * @param o.noShare                     () => 共有できない理由（できるなら空）
  * @param o.sharedSeed                  共有リンクで来た問題番号（あれば知らせる）
  * @param o.modeFirst  遊び方の設定を出題より先に出す（遊び方で出題が変わるゲーム）
- * @param o.genView    (ms) => { hide: [出題の項目の key], note: 要素 } 遊び方の設定で、出題の項目を隠し・説明を添える
+ * @param o.genView    (ms) => { hide: [出題の項目の key], note: 要素, notes: { 項目の key: 差し替える注 } } 遊び方の設定で、出題の項目を隠し・説明を添える
+ * @param o.modeAfter  遊び方の項目のすぐ下に置くもの（キー → 要素。その項目が出ているときだけ）
  * @param o.moreFields 細かい設定（出題のあとに別の札で出す。遊び方の設定と同じ ms に入る）
  */
-export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, set, info, onStart, sharedSeed, modeFirst = false, genView = null, moreFields = null, moreTitle = '細かい設定' }) {
+export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, set, info, onStart, sharedSeed, modeFirst = false, genView = null, modeAfter = {}, noShare = null, moreFields = null, moreTitle = '細かい設定' }) {
   phase('setup');
   const infoEl = h('div', { class: 'best' });
   const refresh = () => {
@@ -130,7 +135,7 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
   const buildGen = () => {
     const view = genView?.(get().ms) ?? {};
     const hide = new Set(view.hide ?? []);
-    const fields = hide.size ? (v) => gen.fields(v).filter((f) => !hide.has(f.key)) : gen.fields;
+    const fields = hide.size ? (v) => gen.fields(v).filter((f) => !hide.has(f.key)).map((f) => (view.notes?.[f.key] ? { ...f, note: view.notes[f.key] } : f)) : gen.fields;
     genCard.replaceChildren(...[
       h('h2', {}, '出題'),
       view.note ?? null,
@@ -147,7 +152,7 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
   };
   const modeCard = h('section', { class: 'card' },
     h('h2', {}, modeTitle),
-    settingsForm({ fields: modeFields, values: ms, onChange: onMode(modeFields) }));
+    settingsForm({ fields: modeFields, values: ms, onChange: onMode(modeFields), after: modeAfter }));
   const moreCard = moreFields
     ? h('section', { class: 'card' }, h('h2', {}, moreTitle), settingsForm({ fields: moreFields, values: ms, onChange: onMode(moreFields) }))
     : null;
@@ -159,7 +164,11 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
     infoEl,
     h('div', { class: 'actions sticky' },
       h('button', { class: 'btn primary big', onclick: start }, 'はじめる', h('kbd', {}, 'Enter')),
-      h('button', { class: 'iconbtn', 'aria-label': 'この設定を共有', title: 'この設定を共有', html: icon('share'), onclick: () => shareLink(shareURL(game, get().gs, get().ms), game.title) })),
+      h('button', { class: 'iconbtn', 'aria-label': 'この設定を共有', title: 'この設定を共有', html: icon('share'), onclick: () => {
+        const why = noShare?.();
+        if (why) toast(why);
+        else shareLink(shareURL(game, get().gs, get().ms), game.title);
+      } })),
   ].filter(Boolean));
   L.on(window, 'keydown', (e) => {
     if (e.key === 'Enter' && !onControl(e) && !e.repeat) {
@@ -238,6 +247,12 @@ export function confetti() {
 export function resultScreen(options) {
   const { root, L, pass, title, sub, badge, tiles: tl, line = [], body = [], primary, secondary = [], foot = [], review } = options;
   phase('result');
+  // 育つ楽しさ：この回で増えた分をまとめる（復習から戻ったときは、はじめに出したものをそのまま）
+  if (!options.grown) {
+    played(/^#\/game\/(\w+)/.exec(location.hash)?.[1]);
+    options.grown = settle();
+  }
+  const { grown } = options;
   const go = (fn) => () => { L.end(); fn(); };
   // 並び：見出し → 主な数字 → 続ける操作 → 内訳（内訳が長くても、続けるボタンが画面の下に追いやられないように）
   // 復習から戻ったときも、新しい画面の寿命で再生用のタイマーを管理する。
@@ -250,7 +265,8 @@ export function resultScreen(options) {
         h('h2', {}, title, badge ? h('span', { class: 'badge' }, badge) : null),
         sub ? h('p', {}, sub) : null),
       tl ? tiles(tl) : null,
-      extra.length ? h('p', { class: 'result-line' }, extra.map(([k, v, cls]) => h('span', { dataset: { k }, class: cls || '' }, `${k} `, h('b', {}, v)))) : null),
+      extra.length ? h('p', { class: 'result-line' }, extra.map(([k, v, cls]) => h('span', { dataset: { k }, class: cls || '' }, `${k} `, h('b', {}, v)))) : null,
+      growthStrip(grown)),
     h('div', { class: 'result-actions' },
       h('button', { class: 'btn primary big block', onclick: go(primary[1]) }, primary[0], h('kbd', {}, 'Enter')),
       review ? h('button', { class: 'btn review-start', onclick: go(() => review.open(() =>
@@ -260,7 +276,7 @@ export function resultScreen(options) {
     details.length ? h('section', { class: 'card result-details' }, ...details) : null,
     h('div', { class: 'result-foot' }, foot.filter(Boolean)),
   );
-  if (pass && !options.returning) confetti();
+  if ((pass || grown.up) && !options.returning) confetti();
   L.on(window, 'keydown', (e) => {
     if (e.key === 'Enter' && !onControl(e) && !e.repeat) {
       e.preventDefault();

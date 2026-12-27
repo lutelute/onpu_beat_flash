@@ -425,6 +425,21 @@ export function sfx(kind) {
   }
 }
 
+/**
+ * 打楽器だけの伴奏の 1 打（高さの無い音）。kind = kick・hat・snare・open。時刻 t は audioNow の時計
+ */
+export function drumAt(kind, t, vel = 1) {
+  if (!ac) return;
+  const at = Math.max(t, ac.currentTime);
+  if (kind === 'kick') noiseHit(at, { f: 130, q: 0.8, d: 0.16, peak: 0.42 * vel, type: 'lowpass' });
+  else if (kind === 'hat') noiseHit(at, { f: 8200, q: 1.1, d: 0.035, peak: 0.06 * vel });
+  else if (kind === 'open') noiseHit(at, { f: 7000, q: 0.8, d: 0.16, peak: 0.055 * vel });
+  else if (kind === 'snare') {
+    noiseHit(at, { f: 1700, q: 0.7, d: 0.1, peak: 0.13 * vel });
+    noiseHit(at, { f: 420, q: 0.8, d: 0.06, peak: 0.1 * vel });
+  }
+}
+
 /** 雑音を帯域で絞った短い音（効果音用） */
 function noiseHit(t, { f, q = 1, d = 0.08, peak = 0.2, type = 'bandpass' }) {
   const src = ac.createBufferSource();
