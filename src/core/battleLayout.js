@@ -24,8 +24,8 @@ export function battleGeometry({ W, H, span, maxPhrase = 6, field = 'fall' }) {
   // とても低い画面（横向きのスマホ）では、間隔を 6 px まで詰めて怪物が縦に収まるように
   const gMin = H < 320 ? 6 : 8;
   const g = around
-    ? clamp(Math.min(W / 36, H / 50, (H * 0.2) / rows), gMin, 13)
-    : clamp(Math.min(W / 35, H / 46, (H * 0.26) / rows), gMin, 13);
+    ? clamp(Math.min(W / 36, H / 50, (H * 0.2) / rows), gMin, 15)
+    : clamp(Math.min(W / 35, H / 46, (H * 0.26) / rows), gMin, 15);
   const panelW = 9.4 * g;
   const panelH = rows * g;
   const head = MONSTER.head * g;

@@ -1,5 +1,6 @@
 // リズム：右から流れてくる音符を、線に重なった瞬間に答える
 // 時刻はすべて音の時計（audioNow）で決める。メトロノーム・表示・判定がずれないように
+// テンポは演奏しながらダイヤルで変えられる。音符の場所は拍で持ち、core/tempoMap.js で秒に直す
 import { h, typingInField } from '../ui/dom.js';
 import { makePad } from '../ui/pads.js';
 import { onMidiNote } from '../ui/midi.js';
@@ -12,9 +13,13 @@ import { breakdown, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn
 import { reviewMisses } from './quiz.js';
 import { readShared } from './share.js';
 import { makeRhythmEngine, WINDOWS } from '../core/rhythmEngine.js';
+import { makeTempo } from '../core/tempoMap.js';
+import { tempoDial, tempoText } from '../ui/tempoDial.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 
+const BPM = { min: 40, max: 200, step: 4 };
+const AHEAD = 0.18; // 拍の音はこの秒数だけ先まで予約する。テンポの変更は、予約した音のすぐあとから効く
 const DENSITY = {
   every2: { label: '2拍に1つ', gaps: [2] },
   every1: { label: '1拍に1つ', gaps: [1] },
@@ -35,7 +40,7 @@ const modeFields = () => [
     options: [{ id: 'keys', label: '鍵盤' }, { id: 'buttons', label: 'ボタン' }],
     note: '答え方を「高さまで（オクターブも）」にしているときは、高さまで答える横長の鍵盤になります',
   },
-  { key: 'bpm', type: 'slider', label: 'テンポ', min: 40, max: 200, step: 4, format: (v) => `♩ = ${v}` },
+  { key: 'bpm', type: 'slider', label: 'テンポ', ...BPM, format: (v) => `♩ = ${v}`, note: '演奏中も、ダイヤルを回して変えられます' },
   { key: 'density', type: 'segmented', label: '音符の間隔', options: Object.entries(DENSITY).map(([id, d]) => ({ id, label: d.label })) },
   { key: 'length', type: 'segmented', label: '長さ', options: Object.entries(LENGTH).map(([id, d]) => ({ id, label: d.label })) },
   { key: 'metronome', type: 'toggle', label: 'メトロノーム' },
@@ -109,7 +114,6 @@ export function mountRhythm(root, { game, gen, life, query }) {
     const clef = rs.clefs[0];
     const range = RANGES[rs.range];
     const rng = makeRng(seed);
-    const beat = 60 / ms.bpm;
     const gaps = DENSITY[ms.density].gaps;
     const total = LENGTH[ms.length].n;
     const offset = ms.offset / 1000;
@@ -119,7 +123,7 @@ export function mountRhythm(root, { game, gen, life, query }) {
     const W = Math.round(Math.min(440, Math.max(280, root.clientWidth * 0.62)));
     const hitX = 88;
     const lookBeats = W < 360 ? 3 : 4; // 線に届く何拍前から見えるか（狭い画面は短く）
-    const speed = (W - hitX - 24) / (lookBeats * beat); // px / 秒
+    const perBeat = (W - hitX - 24) / lookBeats; // 1 拍の幅（px）
     const stage = h('div', { class: 'stage staff rhythm', html: staffSVG({ clef, items: [], frame: range, width: W }) });
     const svg = stage.querySelector('svg');
     const el = (tag, attrs) => {
@@ -146,8 +150,14 @@ export function mountRhythm(root, { game, gen, life, query }) {
     let padSpec = gen.answerPad(rs);
     if (ms.pad === 'keys' && padSpec.type === 'name7') padSpec = { type: 'chroma', whiteOnly: true };
     const pad = makePad(padSpec, { naming: g.naming, keyHints: g.keyHints, onAnswer: press });
+    const dial = tempoDial({ L, value: ms.bpm, ...BPM, onChange: (bpm) => {
+      saveSettings('mode', game.id, (ms = { ...ms, bpm }));
+      tempo.set(bpm, clock() + AHEAD);
+      for (const n of eng.notes) if (!n.judged) n.t = tempo.time(n.beat);
+    } });
     root.replaceChildren(
       h('div', { class: 'runbar' }, progress, combo, h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
+      h('div', { class: 'run-tools' }, dial.el),
       h('div', { class: 'stage-wrap' }, stage, count),
       h('div', { class: 'hint' }, sound ? '音符が縦の線に重なった瞬間に答える' : '音が出せない状態です（音なしで進みます）。音符が縦の線に重なった瞬間に答える'),
       pad.el,
@@ -173,26 +183,30 @@ export function mountRhythm(root, { game, gen, life, query }) {
       return gEl;
     }
 
-    const t0 = clock() + 0.5; // 1 拍目
-    const firstT = t0 + 4 * beat; // 1 小節数えてから最初の音符
+    const tempo = makeTempo(ms.bpm, clock() + 0.5); // 0 拍め = 数えはじめ
+    const FIRST = 4; // 1 小節数えてから最初の音符（拍）
+    let lo = Infinity; // 判定した音符の、いちばん遅いテンポと速いテンポ
+    let hi = 0;
     const eng = makeRhythmEngine({ windows: WINDOWS });
     let made = 0;
-    let nextT = firstT;
+    let nextAt = FIRST; // 次の音符の拍
     let prev = null;
     let nextBeat = 0;
     const log = [];
     let ended = false;
     // 開発中だけ、自動テストから判定を覗けるようにする
-    if (import.meta.env?.DEV) window.__rhythm = { eng, now: clock, offset };
+    if (import.meta.env?.DEV) window.__rhythm = { eng, now: clock, offset, tempo };
 
+    /** now = いまの拍 */
     function produce(now) {
-      while (made < total && nextT < now + (lookBeats + 1) * beat) {
+      while (made < total && nextAt < now + lookBeats + 1) {
         const q = gen.make(rs, { rng, prev, weight: weightFn(weights) });
         prev = q;
-        const n = eng.add(q, nextT);
+        const n = eng.add(q, tempo.time(nextAt));
+        n.beat = nextAt;
         n.el = drawNote(q);
         made++;
-        nextT += beat * rng.pick(gaps);
+        nextAt += rng.pick(gaps);
       }
     }
 
@@ -216,6 +230,9 @@ export function mountRhythm(root, { game, gen, life, query }) {
       // マイクで答えるときは鳴らさない（鳴っているあいだマイクが止まり、次の音を取りこぼすため）。イヤホンなら鳴らす
       if (ok && ms.pitch && sound && (!g.mic || g.micPhones)) playEventsAt(note.item.sound, audioNow() + 0.005, 0.7);
       if (!ok && note.given != null && g.sound) sfx('ng');
+      const bpm = tempo.bpmAt(note.beat);
+      lo = Math.min(lo, bpm);
+      hi = Math.max(hi, bpm);
       show(grade, dt);
       const { streak } = eng.score();
       combo.innerHTML = streak >= 2 ? `<b class="ok">${streak} コンボ</b>` : '';
@@ -234,29 +251,30 @@ export function mountRhythm(root, { game, gen, life, query }) {
     function frame() {
       if (!L.alive || ended) return;
       const now = clock();
-      produce(now);
+      const at = tempo.beat(now);
+      produce(at);
       // メトロノーム（少し先まで予約。もう過ぎた拍は鳴らさない）
-      const lastT = eng.notes.at(-1)?.t ?? 0;
-      while (t0 + nextBeat * beat < now + 0.15 && (made < total || t0 + nextBeat * beat <= lastT)) {
-        const bt = t0 + nextBeat * beat;
+      const lastBeat = eng.notes.at(-1)?.beat ?? 0;
+      while (tempo.time(nextBeat) < now + AHEAD && (made < total || nextBeat <= lastBeat)) {
+        const bt = tempo.time(nextBeat);
         if (ms.metronome && sound && bt > now - 0.03) clickAt(bt, nextBeat % 4 === 0);
         nextBeat++;
       }
       // 数え（最初の音符までの拍）
-      const before = Math.ceil((firstT - now) / beat);
+      const before = Math.ceil(FIRST - at);
       const counting = before > 0 && before <= 4;
       count.textContent = counting ? String(before) : '';
       count.className = counting ? 'overlay show soft' : 'overlay';
       eng.sweep(now - offset).forEach(after);
-      for (const n of eng.notes) n.el.setAttribute('transform', `translate(${(hitX + (n.t - now) * speed).toFixed(1)} 0)`);
+      for (const n of eng.notes) n.el.setAttribute('transform', `translate(${(hitX + (n.beat - at) * perBeat).toFixed(1)} 0)`);
       // 左へ抜けた音符は片づける
       eng.drop((n) => {
-        const gone = n.judged && hitX + (n.t - now) * speed < 40;
+        const gone = n.judged && hitX + (n.beat - at) * perBeat < 40;
         if (gone) n.el.remove();
         return gone;
       });
       progress.textContent = Number.isFinite(total) ? `${log.length} / ${total}` : `${log.length}音`;
-      if (made >= total && eng.notes.every((n) => n.judged) && now > nextT - beat * 0.5) return finish(true);
+      if (made >= total && eng.notes.every((n) => n.judged) && at > nextAt - 0.5) return finish(true);
       requestAnimationFrame(frame);
     }
 
@@ -266,7 +284,7 @@ export function mountRhythm(root, { game, gen, life, query }) {
       stopAll();
       L.end();
       const sc = eng.score();
-      result(seed, { tally: sc.tally, maxStreak: sc.maxStreak, accuracy: sc.accuracy, log, completed, weights, note });
+      result(seed, { tally: sc.tally, maxStreak: sc.maxStreak, accuracy: sc.accuracy, log, completed, weights, note, lo: log.length ? lo : ms.bpm, hi: log.length ? hi : ms.bpm });
     }
 
     L.on(window, 'keydown', (e) => {
@@ -284,19 +302,20 @@ export function mountRhythm(root, { game, gen, life, query }) {
   }
 
   // ---------------- 結果 ----------------
-  function result(seed, { tally, maxStreak, accuracy: acc, log, completed, weights, note }) {
+  function result(seed, { tally, maxStreak, accuracy: acc, log, completed, weights, note, lo, hi }) {
     const L = life.child();
+    const key = recordKey(gen, gs, { ...ms, bpm: lo }); // 途中でテンポを変えたら、いちばん遅かったところの記録にする
     const g = globalSettings();
     const n = log.length;
     let isNew = false;
-    if (completed && Number.isFinite(LENGTH[ms.length].n)) isNew = offerRecord(recordKey(gen, gs, ms), acc);
+    if (completed && Number.isFinite(LENGTH[ms.length].n)) isNew = offerRecord(key, acc);
     if (completed && g.sound) sfx(tally.miss === 0 ? 'fanfare' : 'ok');
-    const rec = getRecord(recordKey(gen, gs, ms));
+    const rec = getRecord(key);
     const full = completed && tally.miss === 0 && n > 0;
     resultScreen({
       root, L, pass: full,
       title: full ? 'フルコンボ！' : completed ? (acc >= 90 ? 'よくできました' : '結果') : '途中までの結果',
-      sub: `♩ = ${ms.bpm}・${DENSITY[ms.density].label}・${n}音`,
+      sub: `${tempoText(lo, hi)}・${DENSITY[ms.density].label}・${n}音`,
       badge: isNew ? '自己ベスト更新' : null,
       tiles: [
         ['正確さ', `${acc}%`, acc >= 90 ? 'ok' : ''],

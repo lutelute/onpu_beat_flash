@@ -324,8 +324,6 @@ test('問題はステージの番号つきで作る（「だんだん広がる�
 });
 
 // ---- フラッシュ表示・おまかせの速さ ----
-import { nextPace, PACE } from '../src/core/battleEngine.js';
-
 test('もう一度見る：時刻を残し、コンボを切る。ボスは今の音から順に光り直す', () => {
   const b = setup();
   assert.equal(b.peek(), false); // 見出しのあいだは受け付けない
@@ -350,38 +348,26 @@ test('もう一度見る：時刻を残し、コンボを切る。ボスは今�
   assert.equal(b2.s.boss.seq.t0, b2.s.t);
 });
 
-test('おまかせの速さ：届かれたらゆっくり、早めに外さず倒せたら速く。範囲の中に収まる', () => {
-  const w = (o) => ({ kills: 6, breaches: 0, misses: 0, prog: [0.3, 0.3], ...o });
-  assert.ok(nextPace(1, w({ breaches: 2 })) > 1.1);
-  assert.ok(nextPace(1, w({ breaches: 1 })) > 1);
-  assert.ok(nextPace(1, w({})) < 0.9);
-  assert.ok(nextPace(1, w({ prog: [0.5, 0.55] })) < 1);
-  assert.equal(nextPace(1, w({ prog: [0.8, 0.9] })), 1);
-  assert.equal(nextPace(PACE.min, w({})), PACE.min);
-  assert.equal(nextPace(PACE.max, w({ breaches: 3 })), PACE.max);
-  // うまい人が続けると速くなり、敵の降りる時間が短くなる
+test('おまかせの速さ：うまい人が続けると速くなり、何もしない人にはゆっくりになる（計算は battleLevels.test.js）', () => {
   const b = setup({ adapt: true, stages: 3 });
-  const falls = [];
-  run(b, 400, (bb) => {
-    bot(bb, 0.12);
-    if (bb.s.phase === 'wave' && falls.at(-1) !== bb.params().fall) falls.push(bb.params().fall);
-  });
+  run(b, 400, (bb) => bot(bb, 0.12));
   assert.ok(b.s.pace < 1, `pace ${b.s.pace}`);
-  assert.ok(b.take().length >= 0);
-  // 何もしない人は届かれ続けるので、ゆっくりになっていく
   const lazy = setup({ adapt: true, hearts: 99 });
   run(lazy, 120);
   assert.ok(lazy.s.pace > 1, `pace ${lazy.s.pace}`);
+  // 前の回の続きから始める。おまかせでなければ使わない
+  assert.equal(setup({ adapt: true, pace: 0.5 }).s.pace, 0.5);
+  assert.equal(setup({ pace: 0.5 }).s.pace, 1);
 });
 
 test('並べ方：怪物ごと画面に収まり、列が横に入り、ボスの頭も切れない（上から・四方から）', async () => {
   const { MONSTER } = await import('../src/core/battleLayout.js');
   for (const field of ['fall', 'around']) {
-    for (const [W, H] of [[360, 380], [375, 430], [727, 400], [1200, 600], [700, 240]]) {
+    for (const [W, H] of [[360, 380], [375, 430], [727, 400], [1200, 600], [1152, 505], [792, 924], [700, 240]]) {
       for (const range of ['staff', 'near', 'ledger3']) {
         const G = battleGeometry({ W, H, span: staffSpan(RANGES[range], ['tenor', 'treble']), maxPhrase: 6, field });
         const L = engineLayout(G);
-        assert.ok(G.g >= (H < 320 ? 6 : 8) && G.g <= 13);
+        assert.ok(G.g >= (H < 320 ? 6 : 8) && G.g <= 15);
         assert.ok(G.topY >= 0 && G.topB - MONSTER.bossHead * G.g >= 0, 'ボスの頭が上で切れない');
         assert.ok(G.cols >= 2 && G.bossW <= W);
         if (field === 'fall') {

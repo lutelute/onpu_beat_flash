@@ -643,6 +643,7 @@ body[data-phase='run'] main {
 .tile.dim .tile-v { font-size: 18px; color: var(--sub); padding-top: 6px; }
 .result-actions { display: grid; gap: 14px; margin: 20px 0 14px; }
 .result-actions .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.result-actions .row > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 /* 主な数字の下の補足（倒した敵・外した…） */
 /* だんだん広がるの面の一覧（設定の画面） */
 .course-list { margin: 8px 0 0; padding-left: 1.6em; display: grid; gap: 4px; font-size: 13px; }
@@ -763,6 +764,27 @@ body[data-phase='run'] main > .stage, body[data-phase='run'] .stage-wrap > .stag
 .stage.rhythm { min-height: 0; }
 .tile-v { font-size: clamp(18px, 5.4vw, 26px); }
 .bd-table th { white-space: nowrap; }
+
+/* ---------- 演奏しながら変えるもの（お手本・テンポのダイヤル） ---------- */
+.run-tools { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px 22px; flex-wrap: wrap; }
+.demo-btn b { min-width: 2em; color: var(--accent); }
+.demo-btn[aria-pressed='false'] b { color: var(--sub); }
+.tempo { display: flex; align-items: center; gap: 12px; }
+/* つまみ：出っぱった丸に、いまの向きの印。まわりの溝は、端から色の付いたところまでがテンポ */
+.dial {
+  --k: 0.5; position: relative; width: 62px; height: 62px; flex: none; border-radius: 50%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: conic-gradient(from 225deg, var(--accent-strong) calc(var(--k) * 270deg), var(--surface-2) 0 270deg, transparent 0); box-shadow: var(--in-s);
+}
+.dial.on { cursor: grabbing; }
+.dial i { position: absolute; inset: 6px; border-radius: 50%; background: var(--face); border: var(--edge); box-shadow: var(--up-s); transform: rotate(var(--turn)); }
+.dial i::after { content: ''; position: absolute; left: 50%; top: 5px; width: 4px; height: 13px; margin-left: -2px; border-radius: 99px; background: var(--accent-strong); }
+.dial-btn { width: 44px; height: 44px; border-radius: 50%; border: var(--edge); background: var(--face); box-shadow: var(--up-s); color: var(--accent); font-size: 20px; font-weight: 700; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.dial-btn:active { background: var(--surface); box-shadow: var(--in-s); }
+.dial-v { min-width: 5.2em; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 480px) {
+  .run-tools { gap: 8px 12px; } .tempo { gap: 7px; } .demo-btn { padding-inline: 10px; }
+  .dial { width: 56px; height: 56px; } .dial-btn { width: 40px; height: 40px; } .dial-v { font-size: 14px; min-width: 4.5em; }
+}
 
 /* ---------- リズム練習 ---------- */
 .stage.tapstage { flex-direction: column; align-items: stretch; gap: 6px; padding: 12px; min-height: 220px; }
@@ -890,13 +912,21 @@ body[data-phase='run'] .stage-wrap.battle { flex: 1 1 auto; margin-block: 0; min
 @media (max-width: 380px) { .micbadge .mb-track { display: none; } }
 /* 横向きのスマホなど、背の低い画面では戦場を縮めて、答えるところを画面の中に残す */
 @media (max-height: 520px) { body[data-phase='run'] .stage-wrap.battle { min-height: 150px; } }
-/* PC：上からは縦長、四方からは正方形に近い戦場にする（広すぎると敵が小さく、視線の動きが増える） */
+/* iPad・PC：戦場は画面の幅いっぱいに広げる（敵どうしの間が空いて、五線が読みやすい） */
+body[data-phase='run'] main:has(> .stage-wrap.battle) { gap: 10px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
 @media (min-width: 700px) {
-  body[data-phase='run'] .stage-wrap.battle[data-field='fall'] { width: 100%; max-width: 600px; margin-inline: auto; }
-  body[data-phase='run'] .stage-wrap.battle[data-field='around'] { width: 100%; max-width: 680px; margin-inline: auto; }
-  body[data-phase='run'] main:has(> .stage-wrap.battle) > .battlebar { width: 100%; max-width: 680px; margin-inline: auto; }
-  /* 上からのときは、上の表示と知らせの行も戦場と同じ幅に揃える */
-  body[data-phase='run'] main:has(> .stage-wrap.battle[data-field='fall']) > :is(.battlebar, .battle-notice) { max-width: 600px; }
+  body[data-phase='run'] main:has(> .stage-wrap.battle) { max-width: 1280px; padding-inline: 14px; }
+}
+/* 画面の鍵盤は、背の低い画面では低く。MIDI 鍵盤で弾くときは、当たり外れの光る細い帯にする */
+main:has(> .stage-wrap.battle) > .pad-chroma .piano { height: clamp(112px, 17dvh, 170px); }
+main.midi-play:has(> .stage-wrap.battle) > .pad-chroma .piano { height: 64px; }
+main.midi-play:has(> .stage-wrap.battle) > .pad-piano .piano { height: 64px; }
+main.midi-play:has(> .stage-wrap.battle) > .pad :is(kbd, .oct, .bkey .nm) { display: none; }
+main.midi-play:has(> .stage-wrap.battle) > .pad .piano-note { display: none; }
+/* 四方から：鍵盤の左が空いている幅なら、フェルマータのボタンはそこへ下ろし、戦場を縦に広げる */
+@media (min-width: 740px) and (min-height: 521px) {
+  main:has(> .stage-wrap.battle):has(> .pad-chroma) > .battle-foot { position: relative; height: 22px; }
+  main:has(> .stage-wrap.battle):has(> .pad-chroma) > .battle-foot > .fermata-btn { position: absolute; left: 4px; top: 24px; width: 58px; height: 58px; }
 }
 /* 横向きのスマホ（背が低く横に広い）：戦場を左、答えを右に並べて、戦場の高さを残す */
 @media (max-height: 520px) and (min-width: 600px) and (orientation: landscape) {
@@ -921,6 +951,7 @@ body[data-phase='run'] .stage-wrap.battle { flex: 1 1 auto; margin-block: 0; min
   body[data-phase='run'] main > :is(.reveal, .dots, .hint, .tap-pop) { grid-area: 3 / 2; align-self: end; }
   body[data-phase='run'] main:not(:has(> .battle)) > :is(.pad, .slots, .beat-live, .tapbtn) { grid-area: 4 / 2; min-width: 0; }
   body[data-phase='run'] main > :is(.controls, .below) { grid-area: 5 / 2; min-width: 0; }
+  body[data-phase='run'] main > .run-tools { grid-area: 3 / 2; align-self: start; }
   .pad .key { min-height: 48px; }
   .beat-key { font-size: 14px; }
   .pad-choices { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 9px; }
@@ -935,7 +966,6 @@ body[data-phase='run'] .stage-wrap.battle { flex: 1 1 auto; margin-block: 0; min
 .card > .field-note:has(+ .form) { margin-bottom: 14px; }
 .battle-notice.bad { color: var(--ng); }
 .battle-notice.good { color: var(--ok); }
-@media (min-width: 700px) { body[data-phase='run'] main:has(> .stage-wrap.battle) > :is(.battle-notice, .battle-foot) { width: 100%; max-width: 680px; margin-inline: auto; } }
 
 /* ---- マイクの感度 ---- */
 .mic-calib { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }

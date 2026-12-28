@@ -11,7 +11,7 @@
 // 答えは記録（苦手な音）にも数える。外したときは、いちばん近い敵の音をまちがえたものとして数える。
 import { h, typingInField, onControl } from '../ui/dom.js';
 import { makePad } from '../ui/pads.js';
-import { onMidiNote } from '../ui/midi.js';
+import { midiStatus, onMidiNote, onMidiStatus } from '../ui/midi.js';
 import { onMicLevel } from '../ui/mic.js';
 import { makeRng, newSeed } from '../core/rng.js';
 import { RANGES, CLEF_ORDER, CLEFS, chromaNameFlat } from '../core/music.js';
@@ -19,7 +19,7 @@ import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, off
 import { audioReady, playEvents, stopAll, sfx } from '../render/audio.js';
 import { makeGroove } from '../render/groove.js';
 import { playTimeline, songEvents } from '../render/songPlayer.js';
-import { battleStars, makeBattle, multiplier, SPEEDS, stageParams } from '../core/battleEngine.js';
+import { battleStars, LEVELS, makeBattle, multiplier, SPEEDS, stageParams } from '../core/battleEngine.js';
 import { FERMATA } from '../core/arts.js';
 import { KEY_CHOICES, TYPE_CHOICES, clarify, phrasePlan, scaleOfStage, scaleStep, signatureText, staffQuestion, wavePlan } from '../core/scales.js';
 import { DENSITY, SONG_LENGTH, planSong, songQuestions } from '../core/songs.js';
@@ -38,7 +38,10 @@ const LENGTH = {
   s5: { label: '5ステージ', n: 5 },
   endless: { label: 'エンドレス', n: Infinity },
 };
-const SPEED_LABEL = { slow: 'ゆっくり', normal: 'ふつう', fast: 'はやい', auto: 'おまかせ' };
+// 難しさ。設定と記録の中の名前（speed: slow・normal・fast）は、「敵の速さ」と呼んでいた 2.4 までと同じ
+const SPEED_LABEL = { slow: 'やさしい', normal: 'ふつう', fast: 'むずかしい', expert: '達人', auto: 'おまかせ' };
+const STEPS = ['slow', 'normal', 'fast', 'expert']; // やさしい順
+const PACE_KEEP = { pace: 1 }; // おまかせの、前の回の終わりの速さ（次の回はここから始める）
 const sec = (ms) => `${(ms / 1000).toFixed(2)}秒`;
 
 // 「だんだん広がる」コース。はじめの 5 面は、もとのオトバトルの面の名前と順番（テノール記号を足してある）
@@ -83,6 +86,10 @@ const mainFields = (cur) => [
     note: '音階：調ごとに、上り・下り・3度ずつ。曲：旋律が順番どおりに降りてきて、倒していくと曲になります（MIDI ファイルも使えます）。ボス練習：好きなボスとすぐに戦います。5体連戦：残りのハートを引き継いで 5 体と続けて戦います（途中で回復しません）。どちらも、倒しきる・ハートを減らさない・外さない、で星が 1 つずつ',
   },
   {
+    key: 'speed', type: 'segmented', label: '難しさ', options: Object.entries(SPEED_LABEL).map(([id, label]) => ({ id, label })),
+    note: '敵の降りる速さと、出てくる間隔が変わります。1音を答えるのに、やさしいは3秒、ふつうは2秒、むずかしいは1秒、達人は0.7秒くらいの人向け。おまかせは、答える速さを測ってちょうどよく合わせ、次の回もその続きから始めます（曲・ボス練習・5体連戦では「ふつう」と同じ）',
+  },
+  {
     key: 'boss', type: 'segmented', label: 'ボス', show: (s) => s.play === 'boss',
     options: COURSE.slice(0, BOSSES).map((c, i) => ({ id: String(i + 1), label: `${i + 1}　${c.name}` })),
   },
@@ -120,10 +127,6 @@ const mainFields = (cur) => [
     key: 'length', type: 'segmented', label: '長さ', show: (s) => s.play === 'story' || isScale(s),
     options: Object.entries(LENGTH).map(([id, d]) => ({ id, label: d.label })),
     note: '1ステージ ＝ 敵の群れ 3つ ＋ ボス。ボスは五線の短いフレーズを持っていて、左から順に答えると削れます',
-  },
-  {
-    key: 'speed', type: 'segmented', label: '敵の速さ', options: Object.entries(SPEED_LABEL).map(([id, label]) => ({ id, label })),
-    note: 'おまかせ：群れごとに、届かれたら少しゆっくり、早めに倒せていたら少し速くします（曲・ボス練習・5体連戦では「ふつう」と同じ）',
   },
   {
     key: 'arts', type: 'toggle', label: 'しかけを入れる', show: (s) => !isTrial(s),
@@ -287,13 +290,13 @@ export function mountBattle(root, { game, gen, life, query }) {
       info: () => {
         if (isTrial(ms)) {
           drawBosses();
-          const what = [ms.play === 'boss' ? `ボス練習：${courseOf(Number(ms.boss)).name}` : PLAY_LABEL.rush, ms.field === 'around' ? '四方から' : '上から', `速さ ${SPEED_LABEL[speedOf(ms)]}`, ms.look === 'flash' ? 'フラッシュ' : null].filter(Boolean).join('・');
+          const what = [ms.play === 'boss' ? `ボス練習：${courseOf(Number(ms.boss)).name}` : PLAY_LABEL.rush, ms.field === 'around' ? '四方から' : '上から', SPEED_LABEL[speedOf(ms)], ms.look === 'flash' ? 'フラッシュ' : null].filter(Boolean).join('・');
           return `${what}　｜　最高の星: ${starText(bestStars(gs, ms))}`;
         }
         const r = getRecord(recordKey(gen, gs, ms));
         const old = ms.play === 'story' ? oldBest() : 0;
         // はじめるボタンの近くに、いまの遊び方を一行で
-        const what = [isSong(ms) ? songById(ms.song).title : isScale(ms) ? '音階' : null, ms.field === 'around' ? '四方から' : '上から', isGrow(ms) ? 'だんだん広がる' : null, isSong(ms) ? SONG_LENGTH[ms.slen]?.label : LENGTH[ms.length]?.label, `速さ ${SPEED_LABEL[speedOf(ms)]}`, ms.look === 'flash' ? 'フラッシュ' : null, ms.arts ? 'しかけ入り' : null].filter(Boolean).join('・');
+        const what = [isSong(ms) ? songById(ms.song).title : isScale(ms) ? '音階' : null, ms.field === 'around' ? '四方から' : '上から', isGrow(ms) ? 'だんだん広がる' : null, isSong(ms) ? SONG_LENGTH[ms.slen]?.label : LENGTH[ms.length]?.label, SPEED_LABEL[speedOf(ms)], ms.look === 'flash' ? 'フラッシュ' : null, ms.arts ? 'しかけ入り' : null].filter(Boolean).join('・');
         return `${what}　｜　ハイスコア: ${r == null ? 'まだ記録なし' : r.toLocaleString()}${old ? `　／　もとのオトバトルの最高点: ${old.toLocaleString()}（数え方が違うので別）` : ''}`;
       },
       onStart: () => run(takeSeed()),
@@ -303,6 +306,13 @@ export function mountBattle(root, { game, gen, life, query }) {
   /** 結果の画面から、ボス n だけの練習に移る */
   function practice(n) {
     ms = { ...ms, play: 'boss', boss: String(n) };
+    saveSettings('mode', game.id, ms);
+    run(newSeed());
+  }
+
+  /** 結果の画面から、難しさだけを変えてもう一度 */
+  function retry(speed) {
+    ms = { ...ms, speed };
     saveSettings('mode', game.id, ms);
     run(newSeed());
   }
@@ -421,7 +431,7 @@ export function mountBattle(root, { game, gen, life, query }) {
     const flash = ms.look === 'flash';
     const b = makeBattle({
       rng, make, makePhrase, field: ms.field, ...view.resize(),
-      speed: SPEEDS[speedOf(ms)] ?? 1, first, stages: lastStage, bossOnly: trial, hint: ms.hint, adapt: speedOf(ms) === 'auto',
+      speed: LEVELS[speedOf(ms)] ?? 1, pace: getSettings('mode', 'battlePace', PACE_KEEP).pace * 1.06, first, stages: lastStage, bossOnly: trial, hint: ms.hint, adapt: speedOf(ms) === 'auto',
       waveQuota: scale ? (n, w) => wavePlan(n, w).list.length : null,
       song: plan ? songForEngine(plan, bossFrom) : null,
       arts: hasArts(ms), rngArts: makeRng(seed + 15485863), autoFermata: g.mic || g.midi,
@@ -592,6 +602,10 @@ export function mountBattle(root, { game, gen, life, query }) {
           }
         } else if (ev.type === 'pace') {
           paceNote = ev.slower ? '少しゆっくりにします' : '少し速くします';
+          if (b.s.phase === 'wave') { // はじめの群れの途中で合わせたとき
+            hud.say(`おまかせ：${paceNote}`, '', 1600);
+            paceNote = '';
+          }
         } else if (ev.type === 'bossDown') {
           if (!tune) note('boss');
         } else if (ev.type === 'cards') {
@@ -726,6 +740,11 @@ export function mountBattle(root, { game, gen, life, query }) {
     });
     L.on(window, 'blur', () => pause(true));
     onMidiNote(L, (m) => pad.handleMidi(m));
+    // MIDI 鍵盤で弾くときは、画面の鍵盤を細くして戦場にゆずる（細くても押せる）
+    const slim = () => root.classList.toggle('midi-play', midiStatus().state === 'on');
+    slim();
+    onMidiStatus(slim, L);
+    L.signal.addEventListener('abort', () => root.classList.remove('midi-play'), { once: true });
     // マイク：聞こえている音を砲台の横に出す（何に聞こえているか分かるように）
     let heard;
     if (g.mic) {
@@ -762,6 +781,7 @@ export function mountBattle(root, { game, gen, life, query }) {
     const isNew = !trial && s.score > 0 && offerRecord(recordKey(gen, gs, ms), s.score);
     const rec = getRecord(recordKey(gen, gs, ms));
     const won = how === 'won';
+    if (speedOf(ms) === 'auto' && s.tuned) saveSettings('mode', 'battlePace', { pace: Math.round(s.pace * 100) / 100 });
     note('kills', s.kills);
     note('combo', s.maxCombo, 'max');
     mark('max|combo', s.maxCombo);
@@ -778,6 +798,11 @@ export function mountBattle(root, { game, gen, life, query }) {
     const onward = !trial ? null
       : ms.play === 'rush' ? (won ? null : [`「${name}」だけ練習`, () => practice(s.stage)])
         : won && s.stage < BOSSES ? [`次のボス「${courseOf(s.stage + 1).name}」`, () => practice(s.stage + 1)] : null;
+    // 楽に勝てた・すぐ負けたときは、隣の難しさをすすめる（おまかせは自分で合わせるので出さない）
+    const at = STEPS.indexOf(speedOf(ms));
+    const next = at < 0 || trial ? null
+      : won && s.breaches <= 1 && acc >= 85 ? STEPS[at + 1]
+        : how === 'over' && s.stage <= 2 ? STEPS[at - 1] : null;
     resultScreen({
       root, L, pass: won,
       title: won ? (tune ? (s.fullCombo ? '完全な演奏！' : '演奏おわり！') : !trial ? 'クリア！' : ms.play === 'rush' ? '全ボス撃破！' : 'ボス撃破！') : how === 'over' ? 'ゲームオーバー' : '途中までの結果',
@@ -811,7 +836,7 @@ export function mountBattle(root, { game, gen, life, query }) {
       ].filter(Boolean),
       primary: ['もう一度（新しい展開）', () => run(newSeed())],
       review: reviewMisses({ root, life, gen, gs: isGrow(ms) || isScale(ms) || tune ? allGs() : gs, log }),
-      secondary: [onward ?? ['同じ展開で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
+      secondary: [onward ?? ['同じ展開で再挑戦', () => run(seed, weights)], next && [`難しさを「${SPEED_LABEL[next]}」に`, () => retry(next)], ['設定を変える', setup]].filter(Boolean),
       foot: [h('span', {}, trial ? `最高の星: ${starText(bestStars(gs, ms))}` : `ハイスコア: ${rec == null ? '—' : rec.toLocaleString()}`), tune?.own ? null : shareButton(game, gs, ms, seed)],
     });
   }

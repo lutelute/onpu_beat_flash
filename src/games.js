@@ -46,7 +46,7 @@ export const GAMES = [
     lead: '降りてくる敵の五線を読み、その音を答えて撃ちます。ステージの最後はフレーズを持ったボス。音階や好きな曲（MIDI ファイル）でも戦えます。四方から迫る戦い方、ボス練習、5体連戦も。',
     // ホームの行の右に出す近道：名前・名前の続き（狭い画面では省く）・アイコン・行き先
     shortcuts: [['音階', '', 'scale', '#/game/battle?play=scale'], ['曲', '・MIDI', 'song', '#/game/battle?play=song'], ['ボス', '練習', 'battle', '#/game/battle?play=boss']],
-    modeDefaults: { play: 'story', boss: '1', keys: 'count', scaleType: 'grow', song: 'twinkle', part: 'auto', density: 'normal', slen: 'n64', sig: 'each', arts: true, groove: true, field: 'fall', course: 'set', length: 's3', speed: 'normal', look: 'always', flashMs: 900, pad: 'keys', hint: false, colors: false, pitch: true },
+    modeDefaults: { play: 'story', boss: '1', keys: 'count', scaleType: 'grow', song: 'twinkle', part: 'auto', density: 'normal', slen: 'n64', sig: 'each', arts: true, groove: true, field: 'fall', course: 'set', length: 's3', speed: 'auto', look: 'always', flashMs: 900, pad: 'keys', hint: false, colors: false, pitch: true },
   },
   {
     id: 'tap', group: 'beat', mode: 'tap', gen: 'rhythmPattern', icon: 'tap',

@@ -1,5 +1,5 @@
 // ブラウザの確認を、分けて同時に流す（npm run e2e:all）。1 回だけビルドして、みんなで使う
-//   smoke を 4 つに分けたもの・account・mic の 6 本。出力は終わった順に、まとめて出す
+//   smoke を 6 つに分けたもの・account・mic の 8 本。出力は終わった順に、まとめて出す
 import { build } from 'vite';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -10,7 +10,7 @@ const outDir = mkdtempSync(join(tmpdir(), 'onpu-e2e-'));
 await build({ logLevel: 'error', build: { outDir, emptyOutDir: true } });
 await build({ mode: 'offline', logLevel: 'error', build: { outDir } }); // 1 枚にまとめたオフライン版を足す
 const jobs = [
-  ...[1, 2, 3, 4].map((i) => ({ name: `smoke ${i}/4`, file: 'smoke.mjs', env: { E2E_PART: `${i}/4` } })),
+  ...[1, 2, 3, 4, 5, 6].map((i) => ({ name: `smoke ${i}/6`, file: 'smoke.mjs', env: { E2E_PART: `${i}/6` } })),
   { name: 'account', file: 'account.mjs' },
   { name: 'mic', file: 'mic.mjs' },
 ];

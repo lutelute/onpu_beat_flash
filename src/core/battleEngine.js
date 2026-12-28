@@ -49,24 +49,32 @@ export const BATTLE = {
   guard: 1.0, // ハートが減ったあと、次に届かれても減らない秒数（隊列がまとめて届いても 1 つだけ）
 };
 
-/** 速さの設定 → 時間の倍率（大きいほどゆっくり）。'auto'（おまかせ）は 1 から始めて、群れごとに合わせる */
-export const SPEEDS = { slow: 1.4, normal: 1, fast: 0.75, auto: 1 };
-/** おまかせの速さの範囲（時間の倍率） */
-export const PACE = { min: 0.5, max: 1.8 };
+/** 曲のテンポ：難しさの設定 → 時間の倍率（大きいほどゆっくり） */
+export const SPEEDS = { slow: 1.4, normal: 1, fast: 0.75, expert: 0.6, auto: 1 };
+/**
+ * 敵の時間の倍率：難しさの設定 → 降りる秒数と出てくる間隔に掛ける。
+ * 1 音を答える秒数の目安で決めてある（やさしい 3 秒・ふつう 1.8 秒・むずかしい 1.1 秒・達人 0.7 秒の人が、
+ * 3 ステージをどうにか越えられるくらい）。確かめ方は tests/battleLevels.test.js
+ */
+export const LEVELS = { slow: 1.75, normal: 1, fast: 0.62, expert: 0.4, auto: 1 };
+/** おまかせの倍率の範囲と、群れ 1 つで動かす幅 */
+export const PACE = { min: 0.3, max: 2.6, down: 0.68, up: 1.4 };
+/** おまかせ：手がふさがっている時間の割合の目安。ステージが進むと少しずつ上げる */
+export const loadOf = (stage) => Math.min(0.9, 0.74 + 0.05 * (stage - 1));
 
 /**
  * おまかせ：1 つの群れの出来から、次の時間の倍率を決める（大きいほどゆっくり）
- * @param w { kills, breaches, misses, prog: 倒したときの進んだ割合の並び }
+ *   敵がいるあいだに 1 音答えるのにかかった秒数（busy / hits）を測り、次の敵がちょうどよい間で出るようにする
+ * @param w { hits: 答えた数, busy: 敵がいた秒数, breaches: 届かれた数 }
+ * @param o.every 倍率 1 のときの、敵が出てくる間隔（秒）
+ * @param o.load  手がふさがっている割合の目安
  */
-export function nextPace(pace, w) {
-  let k = 1;
-  const shots = w.kills + w.misses;
-  const missRate = shots ? w.misses / shots : 0;
-  const avg = w.prog.length ? w.prog.reduce((a, b) => a + b, 0) / w.prog.length : 1;
-  if (w.breaches >= 2) k = 1.18;
-  else if (w.breaches === 1 || missRate > 0.35) k = 1.07;
-  else if (avg < 0.4 && missRate <= 0.15) k = 0.86; // 早めに、ほとんど外さずに倒せている
-  else if (avg < 0.6 && missRate <= 0.25) k = 0.94;
+export function nextPace(pace, w, { every, load = loadOf(1) }) {
+  const fit = w.hits >= 3 ? w.busy / w.hits / load / every : w.breaches ? Infinity : pace;
+  let k = Math.min(PACE.up, Math.max(PACE.down, fit / pace));
+  // 届かれたら、計算では余裕があっても速くしない
+  if (w.breaches === 1) k = Math.max(k, 1.05);
+  else if (w.breaches > 1) k = Math.max(k, 1.2);
   return Math.min(PACE.max, Math.max(PACE.min, pace * k));
 }
 
@@ -114,7 +122,9 @@ export const battleStars = (s) => (s.phase === 'won' ? 1 + Number(s.hearts === s
  * @param o.cols        横に並べられるパネルの数
  * @param o.rowH        パネルの高さ（降りる距離に対する割合）。重ならないように使う
  * @param o.bossH       ボスのパネルの高さ（同じく割合）
- * @param o.speed       SPEEDS の値
+ * @param o.speed       時間の倍率（LEVELS の値）
+ * @param o.adapt       おまかせ（人の答える速さに合わせて、時間の倍率を動かす）か
+ * @param o.pace        おまかせの、はじめの倍率（前の回の続きから始めるとき）
  * @param o.stages      何ステージで終わりか（Infinity でエンドレス）
  * @param o.first       何ステージめから始めるか
  * @param o.bossOnly    ボスだけと戦うか（群れを飛ばす。ステージクリアでハートは回復しない）
@@ -122,7 +132,7 @@ export const battleStars = (s) => (s.phase === 'won' ? 1 + Number(s.hearts === s
  */
 export function makeBattle({
   rng, make, makePhrase, field = 'fall', cols = 4, rowH = 0.25, bossH = 0.3, bossTravel = 0.7, sway = 0.03,
-  geo = null, speed = 1, stages = Infinity, hint = false, hearts = BATTLE.hearts, guard = BATTLE.guard, adapt = false,
+  geo = null, speed = 1, stages = Infinity, hint = false, hearts = BATTLE.hearts, guard = BATTLE.guard, adapt = false, pace = 1,
   first: firstStage = 1, bossOnly = false, waveQuota = null, song = null, arts = false, rngArts = rng, autoFermata = false,
 }) {
   const around = field === 'around';
@@ -160,7 +170,8 @@ export function makeBattle({
     guardUntil: -1,
     peekAt: -Infinity, // 「もう一度見る」を押した時刻（フラッシュ表示で、この時刻からまた見える）
     peeks: 0,
-    pace: 1, // おまかせの速さの倍率（adapt のときだけ動く）
+    pace: adapt ? Math.min(PACE.max, Math.max(PACE.min, pace)) : 1, // おまかせの時間の倍率（adapt のときだけ動く）
+    tuned: false, // おまかせ：この回の速さを 1 度でも合わせたか（はじめの群れでは、途中でも合わせる）
     w: null, // いまの群れの出来（おまかせ用）
     songT: 0, // 曲の時計（秒）
     // しかけ
@@ -184,14 +195,16 @@ export function makeBattle({
   };
   let P = paramsOf();
   const refreshP = () => { P = paramsOf(); };
-  const newW = () => ({ kills: 0, breaches: 0, misses: 0, prog: [] });
+  const newW = () => ({ hits: 0, busy: 0, breaches: 0 });
   s.w = newW();
-  /** 群れが終わったら、おまかせなら次の速さを決める */
+  /** おまかせなら、いまの群れの出来から次の速さを決める */
   function adaptPace() {
     if (!adapt) return;
     const before = s.pace;
-    s.pace = nextPace(s.pace, s.w);
-    if (Math.abs(s.pace - before) / before > 0.01) emit({ type: 'pace', pace: s.pace, slower: s.pace > before });
+    s.pace = nextPace(s.pace, s.w, { every: stageParams(s.stage).every, load: loadOf(s.stage) });
+    s.tuned = true;
+    s.w = newW();
+    if (Math.abs(s.pace - before) / before > 0.04) emit({ type: 'pace', pace: s.pace, slower: s.pace > before });
   }
   const emit = (e) => events.push(e);
   emit({ type: 'phase', phase: s.phase, stage: s.stage, wave: 1 });
@@ -585,8 +598,14 @@ export function makeBattle({
       return nextStage();
     }
     if (s.phase === 'wave') {
+      if (live().length) s.w.busy += real;
       spawnTick(dt);
       moveEnemies(dt);
+      // はじめの群れは長く待たせない（速すぎ・遅すぎのまま 1 つの群れを終わらせない）
+      if (adapt && !s.tuned && s.phase === 'wave' && (s.w.hits >= 4 || s.w.breaches)) {
+        adaptPace();
+        refreshP();
+      }
       if (s.phase === 'wave' && s.spawned >= P.quota && live().length === 0) {
         adaptPace();
         if (song && !song.finale.length) return clearStage(); // 短い曲はボス無しで終わり
@@ -645,6 +664,7 @@ export function makeBattle({
     const q = e.q;
     const broke = e.special === 'armor' && !!e.next; // よろいが割れただけ（まだ倒れない）
     if (!broke) kill(e);
+    s.w.hits++;
     // 早く倒すほど少し多め。近づいて音名が出てからのは半分
     const pts = gain((100 + Math.round(60 * (1 - e.y) * s.mods.early)) * (e.hinted ? 0.5 : 1));
     s.log.push({ q, id, ok: true, ms: (s.t - e.born) * 1000, how: 'hit', hinted: e.hinted });
@@ -665,8 +685,6 @@ export function makeBattle({
     e.alive = false;
     s.enemies = s.enemies.filter((x) => x.alive);
     s.kills++;
-    s.w.kills++;
-    s.w.prog.push(e.y);
   }
   /** 特別な敵とこだまの効き目 */
   function afterKill(e) {
@@ -724,7 +742,6 @@ export function makeBattle({
   function miss(id) {
     s.combo = Math.floor(s.combo * s.mods.keep);
     s.misses++;
-    s.w.misses++;
     s.fullCombo = false;
     s.jamUntil = s.t + BATTLE.jam * s.mods.jam;
     // まちがえた記録は、いちばん近い敵（読んでいたはずのもの）に付ける
