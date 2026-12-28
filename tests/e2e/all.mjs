@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 const outDir = mkdtempSync(join(tmpdir(), 'onpu-e2e-'));
 await build({ logLevel: 'error', build: { outDir, emptyOutDir: true } });
+await build({ mode: 'offline', logLevel: 'error', build: { outDir } }); // 1 枚にまとめたオフライン版を足す
 const jobs = [
   ...[1, 2, 3, 4].map((i) => ({ name: `smoke ${i}/4`, file: 'smoke.mjs', env: { E2E_PART: `${i}/4` } })),
   { name: 'account', file: 'account.mjs' },

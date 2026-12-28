@@ -8,6 +8,7 @@ import { applyTheme } from '../ui/theme.js';
 import { enableMidi } from '../ui/midi.js';
 import { midiLabel } from '../core/music.js';
 import { midiPanel } from '../ui/midiPanel.js';
+import { offlineCard } from '../ui/offlineCard.js';
 import { micDiagView } from '../ui/micDiag.js';
 import { enableMic, micStatus, onMicStatus, onMicLevel, micFloor, measureRoom, hearing, listMics, micDeviceId, reopenMic, onMicDevices, checkMicPitch, micName } from '../ui/mic.js';
 import { pickSens, micSens, tune, judgeMicPitch } from '../core/pitch.js';
@@ -38,6 +39,7 @@ export function mountSettings(root, { life }) {
     h('section', { class: 'card' },
       form),
     h('p', { class: 'field-note center' }, 'ゲームごとの設定（音部記号・範囲・速さなど）は、それぞれのゲームの始める前の画面で変えられます。'),
+    offlineCard(life),
   );
 }
 

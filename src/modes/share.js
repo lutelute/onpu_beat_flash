@@ -1,6 +1,7 @@
 // 設定と問題番号をリンクにして配る（先生が生徒に同じ問題を出すなど）
 //   #/game/<id>?s=<設定と種を JSON にして base64url>
 import { sanitizeSettings } from '../core/settings.js';
+import { appUrl } from '../core/appUrl.js';
 import { toast } from '../ui/toast.js';
 
 const enc = (obj) => btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -9,7 +10,7 @@ const dec = (str) => JSON.parse(decodeURIComponent(escape(atob(str.replace(/-/g,
 export function shareURL(game, gs, ms, seed) {
   const payload = { g: gs, m: ms };
   if (seed) payload.seed = seed;
-  return `${location.origin}${location.pathname}#/game/${game.id}?s=${enc(payload)}`;
+  return `${appUrl()}#/game/${game.id}?s=${enc(payload)}`;
 }
 
 /**

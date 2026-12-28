@@ -5,7 +5,7 @@ let box = null;
 let timer = 0;
 
 export function toast(message, { ms = 2600, action } = {}) {
-  if (!box) {
+  if (!box?.isConnected) {
     box = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
     document.body.append(box);
   }

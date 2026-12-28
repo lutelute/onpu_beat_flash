@@ -4,6 +4,7 @@ import { enableMidi, midiStatus, midiSupported, onMidiInput, onMidiStatus, selec
 import { MIDI_APP, MIDI_APP_STORE, canPairInApp, midiAppLink, needsMidiApp, pairInApp, takeArrived } from './midiApp.js';
 import { toast } from './toast.js';
 import { midiLabel } from '../core/music.js';
+import { appUrl, currentHash } from '../core/appUrl.js';
 import { globalSettings, getSettings, saveSettings, setGlobal } from '../core/store.js';
 import { bindPad, DRUMS, EMPTY_PADS, drumFor } from '../core/beatPads.js';
 import { audioNow, drumAt, playEvents } from '../render/audio.js';
@@ -66,7 +67,7 @@ export function midiPanel(life, inline = false) {
   const app = needsMidiApp();
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(location.href);
+      await navigator.clipboard.writeText(appUrl() + currentHash());
       toast('アドレスをコピーしました');
     } catch {
       toast('コピーできませんでした。上のアドレスを長押しして選んでください');
@@ -87,7 +88,7 @@ export function midiPanel(life, inline = false) {
     h('p', {}, '鍵盤の音は、つないだアプリの中で開いたページにだけ届きます。Safari・Chrome で開いたこのゲームには届きません。'),
     h('p', {}, 'Bluetooth の鍵盤が一覧に出ないときは、前に使ったアプリで接続を切り、鍵盤の電源を入れ直してから、もう一度選んでください。'),
     h('p', {}, 'Web MIDI Connect を使うときは、そのアプリで下のアドレスを開き、歯車 → Check for Bluetooth MIDI Devices で鍵盤をつなぎます。続けて ⇆ → Real → In → Source Ports で鍵盤を有効にし、チャンネルを All にします。'),
-    h('p', { class: 'midi-url' }, h('code', {}, location.origin + location.pathname)),
+    h('p', { class: 'midi-url' }, h('code', {}, appUrl())),
     h('button', { type: 'button', class: 'btn small', onclick: copy }, 'この画面のアドレスをコピー'),
     h('p', {}, '別のピアノアプリで音が出ても、この画面に「受信」が出なければ信号は届いていません。'));
   const box = h('div', { class: 'device-box midi-box' }, line, steps, controls, source, note, learn, help);

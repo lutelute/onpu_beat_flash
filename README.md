@@ -4,7 +4,7 @@
 
 **遊ぶ: https://lutelute.github.io/onpu_beat_flash/**
 
-譜読み（テノール記号などのハ音記号・ト音・ヘ音）と、音名・音程・コードの聞き取りを、ランダムな問題でいくらでも練習できるウェブアプリ。インストール不要で、一度開けばオフラインでも使える（PWA）。
+譜読み（テノール記号などのハ音記号・ト音・ヘ音）と、音名・音程・コードの聞き取りを、ランダムな問題でいくらでも練習できるウェブアプリ。インストール不要で、一度開けばオフラインでも使える（PWA）。アプリの中のブラウザなど、自動で保存できないところ向けに、1 枚の HTML にまとめた[オフライン版](https://lutelute.github.io/onpu_beat_flash/offline.html)もある。
 
 ![画面](docs/screens.png)
 
@@ -56,7 +56,7 @@ npm run e2e:mic  # 偽マイクに WAV を流して、マイクで答えられ�
 npm run e2e:account  # アカウント（登録・ログイン・別の端末・ログアウト）を、偽のアカウントで通しで動かす
 npm run e2e:emu  # Firebase につなぐ部分を、手元のエミュレータで確かめる（Java 21 以上が要る。初回はエミュレータを取ってくる）
 npm run e2e:share  # 公開中の釣りすごろくと同じ場所に置いて、ログインが行き来するかを確かめる（エミュレータで。ネットが要る）
-npm run build    # dist/ にできる。どこのフォルダに置いても動く
+npm run build    # dist/ にできる。どこのフォルダに置いても動く（1 枚にまとめたオフライン版 offline.html も入る）
 npm run icons    # アプリのアイコン（public/icon-*.png など）を作り直す
 npm run art      # バナー（public/og.png、docs/banner.png・square.png・screens.png）を作り直す
 ```

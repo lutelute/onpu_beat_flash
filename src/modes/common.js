@@ -10,6 +10,7 @@ import { icon } from '../ui/icons.js';
 import { toast } from '../ui/toast.js';
 import { growthStrip } from '../ui/growthBits.js';
 import { played, settle } from '../core/progress.js';
+import { currentHash } from '../core/appUrl.js';
 import { CLEFS, CLEF_ORDER, letterIndex, spelledName } from '../core/music.js';
 
 /** ゲームの中の場面。CSS が見た目を変える（run のときはヘッダーを隠して五線を大きく） */
@@ -251,7 +252,7 @@ export function resultScreen(options) {
   phase('result');
   // 育つ楽しさ：この回で増えた分をまとめる（復習から戻ったときは、はじめに出したものをそのまま）
   if (!options.grown) {
-    played(/^#\/game\/(\w+)/.exec(location.hash)?.[1]);
+    played(/^#\/game\/(\w+)/.exec(currentHash())?.[1]);
     options.grown = settle();
   }
   const { grown } = options;

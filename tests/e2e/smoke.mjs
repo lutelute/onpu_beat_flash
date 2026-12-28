@@ -8,6 +8,7 @@ import puppeteer from 'puppeteer-core';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { SONGS, planSong } from '../../src/core/songs.js';
 import { SPEEDS } from '../../src/core/battleEngine.js';
 
@@ -26,7 +27,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PORT = Number(process.env.E2E_PORT || 5318);
 const outDir = process.env.E2E_DIST; // 作ってあるビルドを使う（tests/e2e/all.mjs）
-if (!outDir) await build({ logLevel: 'error' });
+if (!outDir) {
+  await build({ logLevel: 'error' });
+  await build({ mode: 'offline', logLevel: 'error' }); // 1 枚にまとめたオフライン版を足す
+}
 const server = await preview({ ...(outDir ? { build: { outDir } } : {}), preview: { port: PORT, strictPort: true }, logLevel: 'error' });
 const BASE = `http://localhost:${PORT}/`;
 
@@ -646,9 +650,57 @@ await scenario('オフラインでも開ける（Service Worker）', async () =>
     await sleep(300);
     await start();
     expect(await waitFor(async () => (await count('.stage svg')) === 1, 5000), 'オフラインで五線が出ない');
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    expect(await waitFor(async () => (await count('.offline-state[data-state="ready"]')) === 1, 5000), '保存してあるのに「通信がなくても開けます」と出ない');
   } finally {
     await page.setOfflineMode(false);
   }
+});
+
+await scenario('オフライン版（1 枚の HTML）：保存できないブラウザで手順が出て、そのファイルだけで鍵盤まで使える', async () => {
+  const ctx = await browser.createBrowserContext();
+  // Service Worker の無い、MIDI の使えるアプリの中のつもりのページ
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message));
+  await p.evaluateOnNewDocument(() => {
+    delete Navigator.prototype.serviceWorker;
+    window.__inputs = new Map([['a', { id: 'a', name: 'BLE 鍵盤' }]]);
+    window.midiweb = { bluetoothMIDIAvailable: true, openBluetoothMIDI: () => true };
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true, value: async () => ({ inputs: window.__inputs, outputs: new Map() }),
+    });
+  });
+  await p.goto(`${BASE}#/settings`, { waitUntil: 'load' });
+  await p.waitForSelector('.offline-state[data-state="none"]', { timeout: 5000 });
+  await Promise.all([p.waitForNavigation({ waitUntil: 'load' }), p.click('.offline-open')]);
+  expect(p.url() === `${BASE}offline.html`, `オフライン版が開かない: ${p.url()}`);
+  expect((await p.$eval('.toast.show', (e) => e.textContent)).includes('保存'), '保存のしかたが出ない');
+
+  // できたファイルを、通信なしで直に開く。読んでよいのはそのファイルだけ
+  const file = pathToFileURL(join(outDir ?? join(import.meta.dirname, '../../dist'), 'offline.html')).href;
+  const others = [];
+  p.on('request', (r) => { if (r.url() !== file && !/^(data|blob):/.test(r.url())) others.push(r.url()); });
+  await p.setOfflineMode(true);
+  await p.goto(file, { waitUntil: 'load' });
+  expect((await p.$$('a.gamecard')).length >= 7, 'ホームが出ない');
+  await p.click('a.gamecard[href="#/game/quick"]');
+  // 設定が空で開いても、アプリの中なら MIDI は初めからつながっている
+  await p.click('.midi-launch > summary');
+  await p.waitForFunction(() => document.querySelector('.midi-status')?.textContent.includes('BLE 鍵盤'), { timeout: 5000 });
+  await p.evaluate(() => window.__inputs.get('a').onmidimessage({ data: new Uint8Array([0x90, 60, 90]) }));
+  expect((await p.$eval('.midi-note', (e) => e.textContent)).includes('受信 1 回'), '鍵盤の音が届かない');
+  await p.click('.actions.sticky .btn.primary');
+  await p.waitForSelector('.stage svg', { timeout: 5000 });
+  await p.keyboard.press('Escape'); // ゲーム中は上の帯が隠れている
+  await (await p.waitForSelector('a.back', { visible: true, timeout: 5000 })).click();
+  await p.waitForSelector('a.gamecard', { timeout: 5000 });
+  expect(p.url() === file, `アドレスが変わった（アプリが保存したページは、# が変わると落ちることがある）: ${p.url()}`);
+  await sleep(2000); // アカウントの部品が動き出すまで
+  const local = others.filter((u) => !u.startsWith('https://'));
+  expect(!local.length, `ほかのファイルを読んだ: ${local}`);
+  expect(!errs.length, errs.join('\n'));
+  await ctx.close();
 });
 
 await scenario('途中で画面を離れても後を引かない', async () => {

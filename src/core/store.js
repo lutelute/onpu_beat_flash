@@ -50,8 +50,11 @@ function read(key) {
 let db = blank();
 let acct = null;
 let storageOk = true;
+let firstTime = true;
 try {
-  db = normalize(read(KEY));
+  const saved = read(KEY);
+  firstTime = saved == null;
+  db = normalize(saved);
 } catch {
   // 読めない（壊れている・保存できない環境）。初期の状態で始める
   try {
@@ -132,6 +135,8 @@ if (typeof window !== 'undefined') {
 
 /** この端末に保存できているか（プライベートブラウズなどで保存できないと false） */
 export const canSave = () => storageOk;
+/** 保存した設定が無い状態で開いたか（はじめて開いた・記録の残らないページ） */
+export const openedFresh = () => firstTime;
 
 export const globalSettings = () => db.global;
 export function setGlobal(patch) {

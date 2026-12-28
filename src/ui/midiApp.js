@@ -4,6 +4,7 @@
 import { appleTouch } from './mic.js';
 import { canScanMidi } from './bleMidi.js';
 import { midiSupported } from './midi.js';
+import { stripFlag } from '../core/appUrl.js';
 
 export const MIDI_APP = 'MIDIWeb Browser';
 export const MIDI_APP_STORE = 'https://apps.apple.com/jp/app/midiweb-browser/id6757226617';
@@ -19,12 +20,7 @@ export function midiAppLink(href) {
 }
 
 /** アドレスの midi=1 を読んで外したアドレスを返す（付いていなければ null）。残すと、切断しても読み直すたびにつながる */
-export function stripMidiFlag(href) {
-  const url = new URL(href);
-  if (url.searchParams.get('midi') !== '1') return null;
-  url.searchParams.delete('midi');
-  return url.href;
-}
+export const stripMidiFlag = (href) => stripFlag(href, 'midi');
 
 let arrived = false;
 export const markArrived = () => { arrived = true; };

@@ -20,7 +20,8 @@ import { mountTuner } from './screens/tuner.js';
 import { mountGrowth } from './screens/growth.js';
 import { initAccount, account, onAccount } from './account/account.js';
 import { icon } from './ui/icons.js';
-import { globalSettings, setGlobal } from './core/store.js';
+import { globalSettings, openedFresh, setGlobal } from './core/store.js';
+import { OFFLINE_PAGE, currentHash, replaceUrl, takeSaving, watchPlace } from './core/appUrl.js';
 import { setVolume, stopAll, ensureAudio, audioRunning } from './render/audio.js';
 import { makeMicBadge } from './ui/micBadge.js';
 import { applyTheme } from './ui/theme.js';
@@ -29,8 +30,11 @@ import { markArrived, stripMidiFlag } from './ui/midiApp.js';
 import { rememberGame } from './screens/home.js';
 import { enableMic } from './ui/mic.js';
 import { registerSW } from './sw-register.js';
+import { saveHint } from './ui/offlineCard.js';
+import { toast } from './ui/toast.js';
 
 const APP = '音符ビートフラッシュ';
+const TITLE = OFFLINE_PAGE ? `${APP}（オフライン版）` : APP; // 保存したページの一覧で見分けられるように
 const app = document.getElementById('app');
 const back = h('a', { class: 'back', href: '#/', 'aria-label': 'ホームへ' }, '←', h('span', {}, 'ホーム'));
 const title = h('h1', {}, '');
@@ -60,10 +64,12 @@ new MutationObserver(() => {
 // iPad の「MIDIWeb で開く」から来たとき（?midi=1）は、MIDI をオンにして始める
 const plain = stripMidiFlag(location.href);
 if (plain) {
-  history.replaceState(null, '', plain);
+  replaceUrl(plain);
   setGlobal({ midi: true });
   markArrived();
 }
+// 保存したオフライン版は、設定が空のまま開くことがある。MIDI の使えるアプリの中なら、はじめから鍵盤を受け取る
+if (OFFLINE_PAGE && globalThis.midiweb && openedFresh()) setGlobal({ midi: true });
 const g = globalSettings();
 setVolume(g.volume);
 applyTheme(g.theme);
@@ -96,7 +102,7 @@ function route() {
   life?.end();
   stopAll();
   life = makeLife();
-  const [path, query = ''] = location.hash.replace(/^#/, '').split('?');
+  const [path, query = ''] = currentHash().replace(/^#/, '').split('?');
   const [, name, id] = path.split('/');
   const game = name === 'game' ? gameById(id) : null;
   const page = PAGES[name];
@@ -108,25 +114,33 @@ function route() {
 
   if (game && MODES[game.mode]) {
     title.replaceChildren(h('span', { class: 'tico', dataset: { tone: game.id }, html: icon(game.icon) }), game.title);
-    document.title = `${game.title} | ${APP}`;
+    document.title = `${game.title} | ${TITLE}`;
     MODES[game.mode](main, { game, gen: genOf(game), life, query });
     rememberGame(game.id);
     // 共有の設定は読み込んだので、アドレスからは外す（再読み込みで設定が戻らないように）
-    if (query) history.replaceState(null, '', `#/game/${game.id}`);
+    if (query) replaceUrl(`#/game/${game.id}`);
   } else if (page) {
     title.textContent = page.title;
-    document.title = `${page.title} | ${APP}`;
+    document.title = `${page.title} | ${TITLE}`;
     page.mount(main, { life });
   } else {
     title.textContent = APP;
-    document.title = APP;
+    document.title = TITLE;
     mountHome(main, { life });
   }
   window.scrollTo(0, 0);
   // 画面が変わったことを読み上げソフトに伝える
   if (document.activeElement && document.activeElement !== document.body && !main.contains(document.activeElement)) main.focus({ preventScroll: true });
 }
-window.addEventListener('hashchange', route);
+watchPlace(route);
 route();
 registerSW();
 initAccount();
+if (OFFLINE_PAGE) {
+  document.addEventListener('DOMContentLoaded', () => {
+    // 知らせが出ているあいだに保存したページには、それが残っている
+    for (const old of document.querySelectorAll('.toast')) old.remove();
+    // 設定の「オフライン版を開く」から来たときは、次にすることを知らせる
+    if (takeSaving()) toast(saveHint, { ms: 12000 });
+  });
+}
