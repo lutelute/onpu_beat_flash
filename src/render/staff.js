@@ -116,12 +116,13 @@ function addText(svg, x, y, str, size, color, weight, opacity = 1) {
   svg.appendChild(t);
 }
 
-// 判定の色（明暗どちらでも読める濃さ）
+// 判定と注目の色。CSS の変数のまま SVG と style に渡すので、明るい・暗いの切り替えに付いていく
 export const COLOR = {
-  ok: '#1e9e5a',
-  ng: '#d8433b',
-  warn: '#d18a12',
-  mute: '#9a958c',
+  ok: 'var(--ok)',
+  ng: 'var(--ng)',
+  warn: 'var(--warn)',
+  mute: 'var(--sub)',
+  focus: 'var(--focus-note)',
 };
 
 // 字形の path は glyph.js（DOM を使わない）にある。ここからも使えるように出しておく

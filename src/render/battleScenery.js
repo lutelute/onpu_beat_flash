@@ -62,7 +62,7 @@ function palette(scene, dark) {
   const p = {
     ground: gd.map(([a, b, c]) => hsl(a, b, c)),
     skyTop: hsl(h, 58, 84), skyBot: hsl(h + 18, 55, 94), far: hsl(h, 24, 82), mid: hsl(h, 22, 76),
-    glow: hsl(h + 30, 90, 97, 0.9), stone: hsl(35, 16, 84), stoneLine: hsl(35, 14, 70), floor0: hsl(h, 36, 94), floor1: hsl(h, 30, 84),
+    glow: hsl(h + 30, 90, 97, 0.9), stone: hsl(216, 22, 85), stoneLine: hsl(216, 17, 71), floor0: hsl(h, 36, 94), floor1: hsl(h, 30, 84),
     mark: hsl(h, 30, 45, 0.09), road: hsl(35, 35, 90, 0.5),
   };
   if (scene.id === 'dusk') Object.assign(p, { skyTop: hsl(28, 70, 82), skyBot: hsl(45, 85, 91), far: hsl(25, 30, 78), mid: hsl(25, 26, 72), glow: hsl(30, 100, 88, 0.95) });

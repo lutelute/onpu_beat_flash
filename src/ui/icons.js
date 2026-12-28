@@ -35,6 +35,9 @@ const DRAW = {
   account: () => svg(`<circle cx="24" cy="17" r="7.5"/><path d="M9 41 C9 31.5 15.5 27.5 24 27.5 C32.5 27.5 39 31.5 39 41"/>`),
   // メトロノーム（リズム練習）
   tap: () => svg(`<path d="M17 41 L21 8 H27 L31 41 Z"/><path d="M12 41 H36"/><path d="M24 33 L35 14" stroke-width="2.8"/><circle cx="31.6" cy="19.8" r="2.6" fill="currentColor" stroke="none"/>`),
+  // 目（読む）・耳（聴く）
+  eye: () => svg(`<path d="M5 24 C11 14 17 10.5 24 10.5 C31 10.5 37 14 43 24 C37 34 31 37.5 24 37.5 C17 37.5 11 34 5 24 Z"/><circle cx="24" cy="24" r="6.2" fill="currentColor" stroke="none"/>`),
+  ear: () => svg(`<path d="M13 20 A11.5 11.5 0 0 1 36 20 C36 28 28.5 29 28 35.5 A6 6 0 0 1 17.5 39"/><path d="M19 20.5 A5.5 5.5 0 0 1 30 20.5 C30 25 24.5 25 24 29.5"/>`),
   // 共有
   share: () => svg(`<circle cx="34" cy="12" r="5"/><circle cx="14" cy="24" r="5"/><circle cx="34" cy="36" r="5"/><path d="M19 21.5 L29.5 14.5 M19 26.5 L29.5 33.5"/>`),
   // 再生（もう一度聞く）

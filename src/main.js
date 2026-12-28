@@ -31,7 +31,7 @@ import { registerSW } from './sw-register.js';
 
 const APP = '音符ビートフラッシュ';
 const app = document.getElementById('app');
-const back = h('a', { class: 'back', href: '#/', 'aria-label': 'ホームへ' }, '← ホーム');
+const back = h('a', { class: 'back', href: '#/', 'aria-label': 'ホームへ' }, '←', h('span', {}, 'ホーム'));
 const title = h('h1', {}, '');
 const gear = h('a', { class: 'iconbtn', href: '#/settings', 'aria-label': '設定', html: icon('settings') });
 // アカウント：ログイン中は色と印が付く

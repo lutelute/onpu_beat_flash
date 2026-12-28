@@ -133,6 +133,58 @@ await scenario('ホームにゲームの札が並ぶ', async () => {
   expect((await count('a.gamecard')) >= 7, `札の数 ${await count('a.gamecard')}`);
 });
 
+await scenario('ホーム：ゲームが 1 列に並び、送らずに 1 画面で全部見える', async () => {
+  try {
+    // iPhone・Android（ブラウザの帯を引いた高さ）、iPad 縦・横、PC
+    for (const [width, height] of [[390, 664], [393, 759], [360, 640], [820, 1106], [810, 1010], [1180, 746], [1280, 760]]) {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await open('#/', base({ gen: { reading: { clefs: ['tenor', 'treble'], range: 'ledger1' } } }));
+      const m = await page.evaluate(() => {
+        const seen = (e) => e.offsetParent !== null;
+        const box = (e) => e.getBoundingClientRect();
+        const rows = [...document.querySelectorAll('.home-games .gamecard')].filter(seen);
+        return {
+          tall: document.documentElement.scrollHeight - innerHeight,
+          wide: document.documentElement.scrollWidth - innerWidth,
+          rows: rows.length,
+          lefts: new Set(rows.map((e) => Math.round(box(e).left))).size,
+          low: Math.min(...rows.map((e) => box(e).height)),
+          cut: [...document.querySelectorAll('.home :is(.gc-t, .gc-l, .btn, .short, .lv-title)')].filter((e) => seen(e) && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+        };
+      });
+      const at = `${width}×${height} ${JSON.stringify(m)}`;
+      expect(m.tall <= 0 && m.wide <= 0, `画面からはみ出す ${at}`);
+      expect(m.rows === 10 && m.lefts === 1, `ゲームが 1 列に 10 行並ばない ${at}`);
+      expect(m.low >= 42, `行が低くて押しにくい ${at}`);
+      expect(m.cut.length === 0, `字が切れる ${at}`);
+    }
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
+});
+
+await scenario('ホームの動く絵：10 個とも動き、音名は設定の呼び方で出る。動きを減らす設定では止まる', async () => {
+  try {
+    await open('#/', base({ global: { naming: 'german' } }));
+    const look = () => page.evaluate(() => ({
+      still: [...document.querySelectorAll('.gamecard')].filter((c) => !document.getAnimations().some((a) => c.querySelector('.scene')?.contains(a.effect.target))).map((c) => c.textContent),
+      words: [...document.querySelectorAll('.sc-word')].map((e) => e.textContent),
+      // 開いた直後でも、かわりばんこに出る絵が重ならない（コードの C と Cm・即答の 3 つの音）
+      both: ['.sc-turn2', '.sc-turn3'].map((q) => [...document.querySelectorAll(q)].filter((e) => Number(getComputedStyle(e).opacity) > 0.5).length),
+      n: document.querySelectorAll('.gamecard .scene svg').length,
+    }));
+    const a = await look();
+    expect(a.n === 10 && a.still.length === 0, `動かない絵がある ${JSON.stringify(a)}`);
+    expect(a.words.includes('G') && !a.words.includes('ソ'), `音名が設定と違う ${a.words}`);
+    expect(a.both.every((n) => n <= 1), `絵が重なっている ${a.both}`);
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    const b = await look();
+    expect(b.still.length === 10 && b.both.every((n) => n === 1), `動きを減らす設定で止まらない ${JSON.stringify(b)}`);
+  } finally {
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  }
+});
+
 await scenario('譜読みフラッシュ（自由練習）を最後まで', async () => {
   await open('#/game/flash', base({ mode: { flash: { style: 'free', count: 4, ms: 150, startLevel: '0', flashSound: true } } }));
   await start();
@@ -505,7 +557,7 @@ await scenario('明るさの切り替え', async () => {
   await open('#/', base({ global: { naming: 'doremi', sound: true, keyHints: true, volume: 0.7, midi: false, theme: 'dark' } }));
   expect((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', '暗い画面にならない');
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(bg === 'rgb(20, 21, 24)', `背景の色が暗くない: ${bg}`);
+  expect(bg === 'rgb(39, 43, 51)', `背景の色が暗くない: ${bg}`);
 });
 
 await scenario('フォーカスのあるリンクで Enter を押しても、ゲームは始まらない', async () => {
@@ -812,6 +864,26 @@ await scenario('オトバトル（横向きのスマホ）：戦場と答えが�
     expect(m.padLeft >= m.canvasRight - 1, `答えが戦場の右にない ${JSON.stringify(m)}`);
     expect(m.padBottom <= m.vh + 1, '答えが画面からはみ出す');
     expect(m.grid === 12, '「ボタン」で 12 音のボタンにならない');
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
+});
+
+await scenario('横向きのスマホ：どのゲームも、五線の右に答えがあり、1 画面に収まる', async () => {
+  await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 1 });
+  try {
+    for (const [hash, answer] of [['quick', '.pad'], ['flash', '.pad'], ['rhythm', '.pad'], ['tap', '.beat-live'], ['interval', '.pad'], ['chord', '.pad']]) {
+      await open(`#/game/${hash}`, base({ mode: { flash: { style: 'free', display: 'stay', count: 4, ms: 150, startLevel: '0', flashSound: false } } }));
+      await start();
+      expect(await waitFor(async () => !!(await page.$(`main ${answer}`)) && !(await page.$('.below.waiting')), 8000), `${hash}：答えるところが出ない`);
+      const m = await page.evaluate((sel) => {
+        const s = document.querySelector('.stage').getBoundingClientRect();
+        const p = document.querySelector(`main ${sel}`).getBoundingClientRect();
+        return { stageRight: s.right, left: p.left, right: p.right, bottom: p.bottom, w: innerWidth, h: innerHeight };
+      }, answer);
+      expect(m.left >= m.stageRight - 1 && m.right <= m.w + 1, `${hash}：答えが五線の右にない ${JSON.stringify(m)}`);
+      expect(m.bottom <= m.h + 1, `${hash}：答えが画面の下にはみ出す ${JSON.stringify(m)}`);
+    }
   } finally {
     await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
   }

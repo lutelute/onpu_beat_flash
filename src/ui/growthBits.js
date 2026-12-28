@@ -1,5 +1,6 @@
 // 育つ楽しさの部品（レベルの帯・きょうの課題の一覧・結果の画面の一行）。ホーム・腕前・結果の画面で使う
 import { h } from './dom.js';
+import { icon } from './icons.js';
 
 /** レベルの帯：Lv・称号・次のレベルまでの棒 */
 export function levelBar(g, title, { gained = 0 } = {}) {
@@ -15,11 +16,14 @@ export function levelBar(g, title, { gained = 0 } = {}) {
       h('i', { style: { width: `${pct - add}%` } }), h('i', { class: 'add', style: { width: `${add}%` } })));
 }
 
-/** きょうの課題の一覧（押すとそのゲームへ） */
+/** 課題のゲームの id（絵と色は id と同じ名前）。ゲームを決めない課題は芽の印 */
+const gameIn = (href) => /^#\/game\/(\w+)/.exec(href)?.[1];
+
+/** きょうの課題の一覧（押すとそのゲームへ）。印はそのゲームの絵で、終えると ✓ になる */
 export function questItems(list) {
   return h('ul', { class: 'quests' }, list.map((q) => h('li', { class: q.done ? 'done' : '' },
-    h('a', { href: q.href },
-      h('span', { class: 'q-mark', 'aria-hidden': 'true' }, q.done ? '✓' : ''),
+    h('a', { href: q.href, dataset: { tone: gameIn(q.href) ?? 'neutral' } },
+      q.done ? h('span', { class: 'q-mark', 'aria-hidden': 'true' }, '✓') : h('span', { class: 'q-mark', html: icon(gameIn(q.href) ?? 'growth') }),
       h('span', { class: 'q-text' }, q.text),
       h('span', { class: 'q-now' }, q.done ? '達成' : q.goal > 1 ? `${q.now} / ${q.goal}` : 'まだ')))));
 }

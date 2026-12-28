@@ -57,7 +57,7 @@ const modeFields = () => [
 
 const kenteiKey = (gen, gs, ms) => `kentei|${gen.signature(gs)}${ms.flashSound ? '|sound' : ''}${ms.display === 'stay' ? '|stay' : ''}`;
 
-const FOCUS = '#2b6cd6'; // 次に答える音符・いま出た音符の色
+const FOCUS = COLOR.focus; // 次に答える音符・いま出た音符の色
 const PER_LINE = 8; // 消えずに並ぶとき、1 段に置く音の数
 
 export function mountFlash(root, { game, gen, life, query }) {

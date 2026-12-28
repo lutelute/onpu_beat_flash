@@ -2,7 +2,7 @@
 import { h } from '../ui/dom.js';
 import { CLEFS, CLEF_ORDER, rangeSteps, noteName, sciName, stepOf } from '../core/music.js';
 import { globalSettings } from '../core/store.js';
-import { staffSVG } from '../render/staff.js';
+import { staffSVG, COLOR } from '../render/staff.js';
 
 const USE = {
   tenor: 'チェロ・ファゴット・トロンボーン・ユーフォニアムの高い音域',
@@ -36,7 +36,7 @@ export function mountGuide(root) {
       step,
       label: noteName(step, naming),
       sub: sciName(step),
-      color: step === stepOf('C', 4) ? '#2b6cd6' : undefined,
+      color: step === stepOf('C', 4) ? COLOR.focus : undefined,
     }));
     const others = ['treble', 'bass', 'alto'].filter((x) => x !== clef).slice(0, 2);
     return h('section', { class: 'card guide', id: `clef-${clef}` },

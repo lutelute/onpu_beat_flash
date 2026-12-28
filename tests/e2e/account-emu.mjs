@@ -286,7 +286,7 @@ await scenario('釣りすごろくの側でログインした状態（このア�
   });
   await B.go('#/');
   expect(await waitFor(B.loggedIn), 'Firebase が覚えているログインを使っていない');
-  expect(await waitFor(async () => /EmuTaro さんでログイン中/.test((await B.text('a.gamecard[href="#/account"] .gc-l')) ?? '')), 'ホームの札がログイン中にならない');
+  expect(await waitFor(async () => /EmuTaro さんでログイン中/.test((await B.text('a.tool[href="#/account"]')) ?? '')), 'ホームの札がログイン中にならない');
   await B.go('#/account');
   expect(await B.synced(), '合わない');
   expect(await waitFor(async () => (await B.shown()) === 14), `記録が来ない: ${await B.shown()}`);

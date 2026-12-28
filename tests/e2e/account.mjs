@@ -191,7 +191,7 @@ await scenario('ログインしていないときは、今までどおり端末�
   await setLS(KEY, store({ stats: { 'ear:pitch': { C: stat(4, 3, 2400, 3, { D: 1 }) } } }));
   await go('#/');
   expect((await count('a.gamecard')) >= 8, `札の数 ${await count('a.gamecard')}`);
-  expect(await waitFor(async () => /ログインすると/.test((await text('a.gamecard[href="#/account"] .gc-l')) ?? '')), 'アカウントの札の説明が違う');
+  expect(await waitFor(async () => /ログインすると/.test((await text('a.tool[href="#/account"]')) ?? '')), 'アカウントの札の説明が違う');
   expect(!(await loggedIn()), 'ログインしていないのに印が付いている');
   expect((await page.$eval('a.iconbtn.acct', (e) => e.getAttribute('aria-label'))) === 'アカウント（ログインしていません）', '読み上げの名前が違う');
   await go('#/stats');
@@ -225,7 +225,7 @@ await scenario('アカウントを作る → ログイン中になる（名前�
   expect(c.writes === 0, '記録が無いのに、アカウントに書き込んだ');
   // ホームの札と、右上の印
   await go('#/');
-  expect(await waitFor(async () => /Taro さんでログイン中/.test((await text('a.gamecard[href="#/account"] .gc-l')) ?? '')), 'ホームの札がログイン中にならない');
+  expect(await waitFor(async () => /Taro さんでログイン中/.test((await text('a.tool[href="#/account"]')) ?? '')), 'ホームの札がログイン中にならない');
   expect((await page.$eval('a.iconbtn.acct', (e) => e.getAttribute('aria-label'))) === 'アカウント（Taro さんでログイン中）', '読み上げの名前が違う');
 });
 

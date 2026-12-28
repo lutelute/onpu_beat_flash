@@ -84,8 +84,8 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     const cs = getComputedStyle(canvas);
     const v = (n, d) => cs.getPropertyValue(n).trim() || d;
     C = {
-      bg: v('--bg', '#f6f3ec'), surface: v('--surface', '#fff'), surface2: v('--surface-2', '#eee'),
-      ink: v('--ink', '#1f1d1a'), sub: v('--sub', '#6b665d'), line: v('--line', '#e3dccd'),
+      bg: v('--bg', '#e6eaf0'), surface: v('--paper', '#fff'), surface2: v('--surface-2', '#eee'),
+      ink: v('--ink', '#1f1d1a'), sub: v('--sub', '#6b665d'), line: v('--line', '#cfd6e1'),
       accent: v('--accent', '#2b4c7e'), ok: v('--ok', '#1e9e5a'), ng: v('--ng', '#d8433b'),
       gold: v('--gold', '#e3a11f'), focus: v('--focus-note', '#2b6cd6'), tone: v('--tone', '#b8325a'),
     };
@@ -465,7 +465,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     const sp = Math.max(3, g * 0.42);
     ctx.save();
     // 砦の五線（石垣に刻んだ線・砲台を囲む輪）。届かれると赤く光る
-    ctx.strokeStyle = flash > 0 ? C.ng : C.dark ? '#d9cdb4' : '#6f604a';
+    ctx.strokeStyle = flash > 0 ? C.ng : C.dark ? '#b9c4d6' : '#566175';
     ctx.globalAlpha = flash > 0 ? 0.5 + flash * 0.5 : around ? 0.42 : 0.5;
     ctx.lineWidth = 1;
     if (around) {
@@ -541,7 +541,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     ctx.beginPath();
     ctx.ellipse(-r * 0.55, -r * 0.35, r * 0.4, r * 0.18, -0.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = around ? (C.dark ? '#2a2c31' : '#efe7d6') : C.dark ? '#2a2c31' : '#efe7d6';
+    ctx.fillStyle = C.dark ? '#2a2c31' : '#e6eaf0';
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 0.5, r * 0.62, 0.9, 0, Math.PI * 2);
     ctx.fill();
@@ -565,7 +565,7 @@ export function makeBattleView(canvas, { frame, clefs = ['treble'], maxPhrase = 
     const R = k.rnd;
     ctx.save();
     ctx.globalAlpha = a;
-    ctx.strokeStyle = C.dark ? '#0b0b0d' : '#4a3b2a';
+    ctx.strokeStyle = C.dark ? '#0b0b0d' : '#2b3342';
     ctx.lineWidth = 1.6;
     ctx.lineCap = 'round';
     ctx.beginPath();

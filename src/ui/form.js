@@ -91,12 +91,15 @@ export function settingsForm({ fields, presets, values, onChange, after = {} }) 
           h('span', {}, cur ? 'オン' : 'オフ'));
       case 'slider': {
         const out = h('output', {}, f.format(cur));
-        return h('div', { class: 'slider' },
-          h('input', {
-            type: 'range', min: f.min, max: f.max, step: f.step, value: cur, dataset: { fk: f.key }, 'aria-label': f.label,
-            oninput: (e) => { out.textContent = f.format(Number(e.target.value)); },
-            onchange: (e) => set({ [f.key]: Number(e.target.value) }),
-          }), out);
+        // 溝の左側に色を付ける位置（CSS の --v）
+        const fill = (el) => el.style.setProperty('--v', `${(100 * (el.value - f.min)) / (f.max - f.min)}%`);
+        const input = h('input', {
+          type: 'range', min: f.min, max: f.max, step: f.step, value: cur, dataset: { fk: f.key }, 'aria-label': f.label,
+          oninput: (e) => { out.textContent = f.format(Number(e.target.value)); fill(e.target); },
+          onchange: (e) => set({ [f.key]: Number(e.target.value) }),
+        });
+        fill(input);
+        return h('div', { class: 'slider' }, input, out);
       }
       case 'stepper': {
         const step = f.step ?? 1;
