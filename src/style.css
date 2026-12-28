@@ -711,6 +711,14 @@ body[data-phase='run'] main {
 .midi-box summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 .midi-help { font-size: 14px; }
 .midi-help p { margin: 0 0 8px; }
+.midi-app { font-size: 14px; }
+.midi-app p, .midi-app .field-note { margin: 10px 0 0; }
+.midi-app ol + .field-note { margin-top: 16px; }
+.midi-app ol { margin: 12px 0 0; padding-left: 1.4em; display: grid; gap: 14px; }
+.midi-app li > span { display: block; }
+.midi-app li > .btn { margin-top: 8px; }
+.midi-help .btn { margin: 0 0 12px; }
+.midi-url code { user-select: all; -webkit-user-select: all; }
 .beat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 8px; }
 .beat-grid .btn { min-height: 64px; padding: 6px 2px; flex-direction: column; gap: 4px; }
 .beat-grid .btn[aria-pressed='true'] { background: var(--surface); box-shadow: var(--in-s); color: var(--accent); }

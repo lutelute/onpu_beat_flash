@@ -2,6 +2,7 @@ import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { enableMidi, midiStatus, refreshMidi, selectMidiInput, onMidiInput, onMidiNote, emitNote } from '../src/ui/midi.js';
 import { readBleMidi } from '../src/ui/bleMidi.js';
+import { canPairInApp, midiAppLink, needsMidiApp, pairInApp, stripMidiFlag } from '../src/ui/midiApp.js';
 import { bindPad, EMPTY_PADS, drumFor } from '../src/core/beatPads.js';
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -152,4 +153,41 @@ test('Bluetooth の選択・通知・切断を機器側の切断も含めて扱�
   await enableMidi(false);
   assert.equal(device.gatt.connected, false);
   life.abort();
+});
+
+test('iPad の Safari・Chrome だけをアプリへ案内する（パソコンと、MIDI の使えるブラウザは案内しない）', () => {
+  const set = value => Object.defineProperty(globalThis, 'navigator', { value, configurable: true });
+  const ipad = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15', maxTouchPoints: 5 };
+  set(ipad);
+  assert.equal(needsMidiApp(), true);
+  set({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/143.0 Mobile/15E148 Safari/604.1', maxTouchPoints: 5 });
+  assert.equal(needsMidiApp(), true);
+  set({ ...ipad, maxTouchPoints: 0 });
+  assert.equal(needsMidiApp(), false);
+  set({ ...ipad, requestMIDIAccess() {} });
+  assert.equal(needsMidiApp(), false);
+  set({ ...ipad, bluetooth: { requestDevice() {} } });
+  assert.equal(needsMidiApp(), false);
+});
+
+test('アプリで開くリンクは画面の場所を保ち、開いた先で midi=1 だけを外す', () => {
+  for (const page of ['https://example.com/onpu/#/game/battle', 'https://example.com/onpu/?a=1#/game/flash?s=x%26y']) {
+    const link = midiAppLink(page);
+    assert.match(link, /^midiweb:\/\/open-url\?url=https%3A%2F%2F/);
+    const opened = new URL(link).searchParams.get('url');
+    assert.equal(new URL(opened).searchParams.get('midi'), '1');
+    assert.equal(stripMidiFlag(opened), page);
+    assert.equal(stripMidiFlag(page), null);
+  }
+});
+
+test('Bluetooth の画面は、アプリが用意しているときだけ開く', () => {
+  assert.equal(pairInApp(), false);
+  let opened = 0;
+  globalThis.midiweb = { bluetoothMIDIAvailable: true, openBluetoothMIDI() { opened++; return true; } };
+  assert.equal(canPairInApp() && pairInApp(), true);
+  globalThis.midiweb = { bluetoothMIDIAvailable: false, openBluetoothMIDI() { opened++; return false; } };
+  assert.equal(pairInApp(), false);
+  assert.equal(opened, 1);
+  delete globalThis.midiweb;
 });

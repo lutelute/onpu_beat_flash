@@ -201,7 +201,7 @@ export async function enableMidi(on, direct = false) {
   }
   if (!midiSupported() && canScanMidi()) return report('ready', '「Bluetooth MIDI を探す」から機器を選んでください。');
   if (!midiSupported()) return report('unsupported',
-    'このブラウザは MIDI 非対応です。iPad では Web MIDI または Web Bluetooth に対応したブラウザで開いてください。');
+    'このブラウザは MIDI 非対応です。Web MIDI に対応したブラウザ（パソコンの Chrome・Edge・Firefox など）で開いてください。');
   report('waiting', 'MIDI の使用許可を待っています。');
   try {
     const next = await navigator.requestMIDIAccess();

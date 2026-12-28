@@ -1,6 +1,8 @@
 import { h } from './dom.js';
 import { canScanMidi } from './bleMidi.js';
 import { enableMidi, midiStatus, midiSupported, onMidiInput, onMidiStatus, selectMidiInput } from './midi.js';
+import { MIDI_APP, MIDI_APP_STORE, canPairInApp, midiAppLink, needsMidiApp, pairInApp, takeArrived } from './midiApp.js';
+import { toast } from './toast.js';
 import { midiLabel } from '../core/music.js';
 import { globalSettings, getSettings, saveSettings, setGlobal } from '../core/store.js';
 import { bindPad, DRUMS, EMPTY_PADS, drumFor } from '../core/beatPads.js';
@@ -18,12 +20,16 @@ export function midiPanel(life, inline = false) {
   const retry = h('button', { type: 'button', class: 'btn midi-retry', onclick: () => connect(true) });
   const scan = h('button', { type: 'button', class: 'btn midi-scan', hidden: !canScanMidi(),
     onclick: () => connect(true, true) }, 'Bluetooth MIDI を探す');
+  // MIDIWeb Browser の中：アプリが持つ Bluetooth の画面を開く。選んだ鍵盤は onstatechange で入ってくる
+  const pair = h('button', { type: 'button', class: 'btn midi-pair', onclick: () => {
+    if (!pairInApp()) toast('開けませんでした。アプリの Bluetooth のボタンから選んでください');
+  } }, 'Bluetooth の鍵盤を選ぶ');
   const off = h('button', { type: 'button', class: 'btn small', onclick: () => connect(false) }, '切断');
   const inputs = h('select', { 'aria-label': 'MIDI の入力元', onchange: e => selectMidiInput(e.target.value) });
   const source = h('label', { class: 'midi-source' }, '入力元を選ぶ', inputs);
   const hear = h('input', { type: 'checkbox', checked: true });
   const monitor = h('label', {}, hear, ' 受信音を鳴らす');
-  const controls = h('div', { class: 'midi-controls' }, retry, scan, off, monitor);
+  const controls = h('div', { class: 'midi-controls' }, retry, pair, scan, off, monitor);
   const prompt = h('p', { class: 'field-note' });
   const buttons = new Map();
   let count = 0;
@@ -57,24 +63,50 @@ export function midiPanel(life, inline = false) {
       draw();
     } }, '割り当てを自動に戻す'));
   life.on(learn, 'toggle', () => { if (!learn.open) { learning = null; draw(); } });
+  const app = needsMidiApp();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      toast('アドレスをコピーしました');
+    } catch {
+      toast('コピーできませんでした。上のアドレスを長押しして選んでください');
+    }
+  };
+  const steps = h('div', { class: 'midi-app', hidden: !app },
+    h('p', {}, `無料のアプリ ${MIDI_APP} でこのゲームを開くと、USB でも Bluetooth でも鍵盤で答えられます。`),
+    h('ol', {},
+      h('li', {}, h('span', {}, 'はじめての 1 回だけ、アプリを入れる'),
+        h('a', { class: 'btn', href: MIDI_APP_STORE, target: '_blank', rel: 'noopener' }, 'App Store を開く')),
+      h('li', {}, h('span', {}, 'このゲームをアプリで開く（MIDI は自動でつながります）'),
+        h('a', { class: 'btn primary midi-open-app', href: midiAppLink(location.href) }, 'MIDIWeb で開く')),
+      h('li', {}, h('span', {}, 'Bluetooth の鍵盤なら、開いた先の「Bluetooth の鍵盤を選ぶ」でつなぐ。USB は挿すだけ'))),
+    h('p', { class: 'field-note' }, '記録はブラウザごとに別です。続きから遊ぶときは、アプリの中でも同じアカウントでログインしてください。'),
+    h('p', { class: 'field-note' }, '楽器から音が出るなら、アプリを入れなくても「設定」の「マイクで答える」で弾いて答えられます。'));
   const help = h('details', { class: 'midi-help' },
     h('summary', {}, 'iPad で反応しないとき'),
-    h('p', {}, '接続できた Web MIDI 対応ブラウザでゲームを開いてください。Web MIDI Connect の場合は歯車 → Check for Bluetooth MIDI Devices で機器を接続します。'),
-    h('p', {}, 'ゲームのタブで右上の ⇆ → Real → In → Source Ports を開き、鍵盤を有効にしてチャンネルを All にします。MIDI を再接続して、白鍵のドを押してください。'),
-    h('p', {}, 'Web Bluetooth 対応ブラウザでは「Bluetooth MIDI を探す」で直接つなげます。すでに Web MIDI でつないだ場合は不要です。'),
-    h('p', {}, '別のピアノアプリで音が出ても、この画面に「受信」が出なければ信号は届いていません。楽器自体から音が出る場合はマイクでも答えられます。'));
-  const box = h('div', { class: 'device-box midi-box' }, line, controls, source, note, learn, help);
-  if (inline) section.append(box);
+    h('p', {}, '鍵盤の音は、つないだアプリの中で開いたページにだけ届きます。Safari・Chrome で開いたこのゲームには届きません。'),
+    h('p', {}, 'Bluetooth の鍵盤が一覧に出ないときは、前に使ったアプリで接続を切り、鍵盤の電源を入れ直してから、もう一度選んでください。'),
+    h('p', {}, 'Web MIDI Connect を使うときは、そのアプリで下のアドレスを開き、歯車 → Check for Bluetooth MIDI Devices で鍵盤をつなぎます。続けて ⇆ → Real → In → Source Ports で鍵盤を有効にし、チャンネルを All にします。'),
+    h('p', { class: 'midi-url' }, h('code', {}, location.origin + location.pathname)),
+    h('button', { type: 'button', class: 'btn small', onclick: copy }, 'この画面のアドレスをコピー'),
+    h('p', {}, '別のピアノアプリで音が出ても、この画面に「受信」が出なければ信号は届いていません。'));
+  const box = h('div', { class: 'device-box midi-box' }, line, steps, controls, source, note, learn, help);
+  if (inline) {
+    section.append(box);
+    if (takeArrived()) section.open = true;
+  }
   function show(st) {
     const enabled = globalSettings().midi;
     box.hidden = !inline && !enabled;
     const connected = st.state === 'on';
     summary.textContent = connected ? 'MIDI 接続中 ・ 入力を確認' : st.state === 'waiting' ? 'MIDI 接続中…' : 'MIDI を接続';
     retry.hidden = !midiSupported();
+    pair.hidden = !canPairInApp() || !enabled || st.state === 'waiting' || st.state === 'off';
     retry.textContent = !enabled || st.direct ? 'Web MIDI を接続' : 'MIDI を再接続';
-    off.hidden = !inline || !enabled;
+    off.hidden = !inline || !enabled || app;
     monitor.hidden = !connected;
-    line.textContent = box.hidden ? '' : st.text || (midiSupported() || canScanMidi()
+    line.textContent = box.hidden ? '' : app ? 'iPad・iPhone の Safari や Chrome は、MIDI の鍵盤の音をゲームに渡せません。'
+      : st.state === 'none' && canPairInApp() ? '鍵盤が見つかりません。USB の鍵盤は挿し、Bluetooth の鍵盤は「Bluetooth の鍵盤を選ぶ」からつないでください。' : st.text || (midiSupported() || canScanMidi()
       ? '接続方法を選び、白鍵のドかパッドを押してください。'
       : 'このブラウザでは MIDI を受信できません。Web MIDI 対応ブラウザで開いてください。');
     source.hidden = !connected || st.direct || !st.inputs?.length;

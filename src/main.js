@@ -20,11 +20,12 @@ import { mountTuner } from './screens/tuner.js';
 import { mountGrowth } from './screens/growth.js';
 import { initAccount, account, onAccount } from './account/account.js';
 import { icon } from './ui/icons.js';
-import { globalSettings } from './core/store.js';
+import { globalSettings, setGlobal } from './core/store.js';
 import { setVolume, stopAll, ensureAudio, audioRunning } from './render/audio.js';
 import { makeMicBadge } from './ui/micBadge.js';
 import { applyTheme } from './ui/theme.js';
 import { enableMidi, refreshMidi } from './ui/midi.js';
+import { markArrived, stripMidiFlag } from './ui/midiApp.js';
 import { rememberGame } from './screens/home.js';
 import { enableMic } from './ui/mic.js';
 import { registerSW } from './sw-register.js';
@@ -56,6 +57,13 @@ new MutationObserver(() => {
   bar.insertBefore(micBadge.el, bar.querySelector(':scope > .btn'));
 }).observe(main, { childList: true, subtree: true });
 
+// iPad の「MIDIWeb で開く」から来たとき（?midi=1）は、MIDI をオンにして始める
+const plain = stripMidiFlag(location.href);
+if (plain) {
+  history.replaceState(null, '', plain);
+  setGlobal({ midi: true });
+  markArrived();
+}
 const g = globalSettings();
 setVolume(g.volume);
 applyTheme(g.theme);

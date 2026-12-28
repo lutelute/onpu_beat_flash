@@ -310,6 +310,46 @@ await scenario('ゲームの中から Web MIDI を接続し、入力を1つだ�
   expect(note.includes('受信 1 回') && note.endsWith('B'), '入力元を選べない ' + note);
 });
 
+await scenario('iPad の Safari：MIDI の使えるアプリで開くボタンが出て、開いた先で Bluetooth の鍵盤を選んで弾ける', async () => {
+  // Safari のつもりのページ（Web MIDI も Web Bluetooth も無い）
+  const ctx = await browser.createBrowserContext();
+  const safari = await ctx.newPage();
+  await safari.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15');
+  await safari.setViewport({ width: 820, height: 1106, hasTouch: true });
+  await safari.evaluateOnNewDocument(() => {
+    delete Navigator.prototype.requestMIDIAccess;
+    delete Navigator.prototype.bluetooth;
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
+  });
+  await safari.goto(`${BASE}#/game/battle`, { waitUntil: 'load' });
+  await safari.click('.midi-launch > summary');
+  const link = await safari.waitForSelector('.midi-open-app', { visible: true });
+  const href = await link.evaluate((a) => a.getAttribute('href'));
+  expect(!(await safari.$eval('.midi-retry', (e) => e.offsetParent)), 'つながらない「Web MIDI を接続」が出ている');
+  const over = await safari.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(over <= 0, `横にはみ出す ${over}`);
+  await ctx.close();
+
+  // アプリの中のつもりのページ：リンクのアドレスを開くと、MIDI がオンで接続の欄が開いている
+  const opened = new URL(href).searchParams.get('url');
+  await open('#/', base());
+  const inApp = await page.evaluateOnNewDocument(() => {
+    window.midiweb = { bluetoothMIDIAvailable: true, openBluetoothMIDI() { window.__midi.plug('BLE 鍵盤'); return true; } };
+  });
+  try {
+    await page.goto(opened, { waitUntil: 'load' });
+    await page.waitForSelector('.midi-pair', { visible: true });
+    expect(!(await page.$eval('.midi-app', (e) => e.offsetParent)), 'アプリの中でもアプリへの案内が出ている');
+    expect(await page.evaluate(() => location.search === '' && location.hash === '#/game/battle'), 'アドレスに midi=1 が残る');
+    await page.click('.midi-pair');
+    expect(await waitFor(async () => (await text('.midi-status')).includes('BLE 鍵盤')), 'Bluetooth で選んだ鍵盤が入ってこない');
+    await page.evaluate(() => window.__midi.send(60));
+    expect((await text('.midi-note')).includes('受信 1 回'), '鍵盤の音が届かない');
+  } finally {
+    await page.removeScriptToEvaluateOnNewDocument(inApp.identifier);
+  }
+});
+
 await scenario('MIDI パッドの登録・再接続・リズム練習でお手本の後に叩く', async () => {
   await open('#/settings', base({
     global: { midi: true, volume: 0.4 },

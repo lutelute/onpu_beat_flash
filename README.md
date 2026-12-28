@@ -200,7 +200,16 @@ docs/              README の画像
 
 ゲーム開始前の「MIDI を接続」→「Web MIDI を接続」で入力元を選び、白鍵のドを弾きます。「設定」の「MIDI 鍵盤で答える」からも接続できます。「受信」の回数が増えれば、ゲームに信号が届いています。インジケーターはマイクの音を数えません。機器をつなぎ直したあとは「MIDI を再接続」を押せます。
 
-Web Bluetooth 対応ブラウザでは「Bluetooth MIDI を探す」から BLE-MIDI 機器に直接接続できます。同時に使う接続方法は1つです。iPad の標準 Safari はどちらも非対応です。Web MIDI Connect を使う場合は、ゲームをそのアプリ内で開き、ゲームのタブで ⇆ → Real → In → Source Ports の入力元とチャンネルを確認します。別のピアノアプリで音が鳴っても、Web ページには届かないことがあります。
+Web Bluetooth 対応ブラウザでは「Bluetooth MIDI を探す」から BLE-MIDI 機器に直接接続できます。同時に使う接続方法は1つです。
+
+**iPad・iPhone**：Safari も Chrome も Web MIDI・Web Bluetooth に対応していないので、鍵盤の音はゲームに届きません。無料のアプリ [MIDIWeb Browser](https://apps.apple.com/jp/app/midiweb-browser/id6757226617)（iPadOS 17.6 以降）の中でゲームを開きます。
+
+1. App Store で MIDIWeb Browser を入れる
+2. Safari で開いたゲームの「MIDI を接続」→「MIDIWeb で開く」。アプリで同じ画面が開き、MIDI は自動でオンになる
+3. USB の鍵盤は挿すだけ。Bluetooth の鍵盤は、開いた先の「Bluetooth の鍵盤を選ぶ」でつなぐ
+4. 鍵盤を押して「受信」の回数が増えれば、そのまま答えられる
+
+記録はブラウザごとに別なので、続きから遊ぶときはアプリの中でも同じアカウントでログインします。Web MIDI Connect（iPadOS 26.5 以降）でも遊べますが、⇆ → Real → In → Source Ports で鍵盤を有効にする設定が別に要ります。別のアプリや別のページで音が鳴っていても、Safari・Chrome で開いたゲームには届きません。
 
 「リズム練習」では、どのパッドを押してもタイミングで判定します。ノートは全チャンネルに対応し、CC は「設定」→「ビートパッドの割り当て」で音色を選んで実物を叩いて登録します。CC は押すと正の値、放すと 0 を送るパッドに対応します。割り当てはチャンネルと番号で区別し、この端末にだけ保存します。
 
