@@ -51,8 +51,8 @@ export const GAMES = [
   {
     id: 'tap', group: 'beat', mode: 'tap', gen: 'rhythmPattern', icon: 'tap',
     title: 'リズム練習',
-    lead: 'リズム譜を見て、メトロノームに合わせて音符のところで叩きます。お手本を聞いてからでも。',
-    modeDefaults: { bpm: 80, count: 'n8', listen: true, metronome: true, offset: 0 },
+    lead: 'リズム譜を見て、メトロノームに合わせて音符のところで叩きます。画面のビートパッドや MIDI 鍵盤でも叩けます。',
+    modeDefaults: { bpm: 80, count: 'n8', pads: true, listen: true, metronome: true, offset: 0 },
   },
   {
     id: 'pitch', group: 'ear', mode: 'quiz', gen: 'pitch', icon: 'pitch',

@@ -24,7 +24,7 @@ import { globalSettings } from './core/store.js';
 import { setVolume, stopAll, ensureAudio, audioRunning } from './render/audio.js';
 import { makeMicBadge } from './ui/micBadge.js';
 import { applyTheme } from './ui/theme.js';
-import { enableMidi } from './ui/midi.js';
+import { enableMidi, refreshMidi } from './ui/midi.js';
 import { rememberGame } from './screens/home.js';
 import { enableMic } from './ui/mic.js';
 import { registerSW } from './sw-register.js';
@@ -61,6 +61,8 @@ setVolume(g.volume);
 applyTheme(g.theme);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(globalSettings().theme));
 if (g.midi) enableMidi(true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshMidi(); });
+window.addEventListener('focus', refreshMidi);
 if (g.mic) enableMic(true);
 // 操作のたびに音を起こす（ブラウザは操作の前に音を出させない。iPhone は touchend・click で起きる）
 // 動き出したあとも見張りは外さない。iPhone・iPad は、ほかのアプリから戻ると音が止まっていることがあり、

@@ -246,6 +246,52 @@ await scenario('譜読みリズム（16音・速め）', async () => {
   expect(/Miss/.test(await page.$eval('.tiles', (e) => e.textContent)), '判定の内訳が無い');
 });
 
+await scenario('ゲームの中から Web MIDI を接続し、入力を1つだけ選ぶ', async () => {
+  await open('#/game/battle', base());
+  await page.click('.midi-launch > summary');
+  await page.evaluate(() => { window.__midi.plug('A'); window.__midi.plug('B'); });
+  await page.click('.midi-retry');
+  await page.waitForSelector('.midi-source select', { visible: true });
+  await page.select('.midi-source select', 'in1');
+  await page.evaluate(() => window.__midi.send(60));
+  const note = await text('.midi-note');
+  expect(note.includes('受信 1 回') && note.endsWith('B'), '入力元を選べない ' + note);
+});
+
+await scenario('MIDI パッドの登録・再接続・リズム練習でお手本の後に叩く', async () => {
+  await open('#/settings', base({
+    global: { midi: true, volume: 0.4 },
+    gen: { rhythmPattern: { level: '1', time: '3', measures: '1', rests: false } },
+    mode: { tap: { bpm: 160, count: 'n4', listen: true } },
+  }));
+  await page.evaluate(() => window.__midi.plug('テストパッド'));
+  await page.click('.midi-retry');
+  await page.click('.midi-learn summary');
+  await page.click('.midi-learn button');
+  const sendPad = () => page.evaluate(() => {
+    const port = window.__midi.access.inputs.get('in0');
+    for (const value of [127, 0]) port.onmidimessage({ data: new Uint8Array([0xb9, 33, value]) });
+  });
+  await sendPad();
+  expect((await text('.midi-note')).includes('CC 33'), 'パッドの信号が見えない');
+  await page.evaluate(() => { location.hash = '#/game/tap'; });
+  await page.waitForSelector('.actions.sticky .btn.primary');
+  await start();
+  await page.waitForSelector('.beat-key');
+  expect(await count('.beat-key') === 4, 'パッドの数');
+  await page.click('[data-drum="hat"]');
+  expect(await count('[data-drum="hat"].hit') === 1, '画面のパッドが反応しない');
+  expect(await waitFor(async () => (await text('.tap-status')) === 'お手本'), 'お手本が始まらない');
+  expect(await waitFor(async () => (await text('.tap-status')) === 'あなたの番'), '叩く順番が来ない');
+  await sendPad();
+  expect(await count('[data-drum="kick"].hit') === 1, '登録した CC でキックを叩けない');
+  await page.evaluate(() => window.__midi.send(38));
+  expect(await count('[data-drum="snare"].hit') === 1, 'ノートでスネアを叩けない');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.result');
+  await sleep(100);
+});
+
 await scenario('リズム練習（叩いて最後まで）', async () => {
   await open('#/game/tap', base({
     gen: { rhythmPattern: { level: '3', time: '3', measures: '1', rests: true, weak: false } },
@@ -709,6 +755,8 @@ await scenario('オトバトル（曲）：MIDI ファイルを読み込むと�
     await quit();
     await page.evaluate(() => [...document.querySelectorAll('.result-actions .btn')].find((b) => b.textContent.includes('設定を変える')).click());
     await waitFor(async () => !!(await page.$('.song-tools .linkbtn.danger')));
+    // 固定の「はじめる」より上までスクロールし、実際のボタンを押す。
+    await page.$eval('.song-tools .linkbtn.danger', el => el.scrollIntoView({ block: 'center' }));
     await page.click('.song-tools .linkbtn.danger');
     expect(await waitFor(async () => (await picked()).includes('きらきら星'), 3000), '消しても選ばれたまま');
     // 壊れたファイルは、読めないと言う

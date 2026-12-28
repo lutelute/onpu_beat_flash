@@ -1,10 +1,11 @@
 // リズム練習：リズム譜を見て、メトロノームに合わせて音符のところで叩く
 // 1 問 = 1〜4 小節。数え（1 小節）→（お手本）→ 数え → あなたの番。判定は譜読みリズムと同じ rhythmEngine
 import { h, typingInField } from '../ui/dom.js';
-import { onMidiNote } from '../ui/midi.js';
+import { onMidiInput, onMidiNote } from '../ui/midi.js';
+import { DRUMS, drumFor, EMPTY_PADS } from '../core/beatPads.js';
 import { makeRng, newSeed } from '../core/rng.js';
 import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
-import { audioReady, audioNow, clickAt, clapAt, stopAll, sfx } from '../render/audio.js';
+import { audioReady, audioNow, clickAt, clapAt, drumAt, stopAll, sfx } from '../render/audio.js';
 import { COLOR } from '../render/staff.js';
 import { renderRhythm } from '../render/rhythmScore.js';
 import { makeRhythmEngine, WINDOWS } from '../core/rhythmEngine.js';
@@ -18,6 +19,7 @@ const GRADE_LABEL = { perfect: 'Perfect', great: 'Great', good: 'Good', miss: 'M
 const modeFields = () => [
   { key: 'bpm', type: 'slider', label: 'テンポ', min: 40, max: 160, step: 4, format: (v) => `♩ = ${v}` },
   { key: 'count', type: 'segmented', label: '問題の数', options: Object.entries(COUNT).map(([id, c]) => ({ id, label: c.label })) },
+  { key: 'pads', type: 'toggle', label: 'ビートパッド', note: 'どの音色でもリズムが合えば正解。MIDI 機器は設定の「MIDI 鍵盤で答える」をオンにします。' },
   { key: 'listen', type: 'toggle', label: 'お手本を先に聞く', note: 'はじめにお手本が鳴り、そのあと 1 小節数えてからあなたの番です' },
   { key: 'metronome', type: 'toggle', label: 'メトロノーム' },
   {
@@ -93,12 +95,18 @@ export function mountTap(root, { game, gen, life, query }) {
     const pop = h('div', { class: 'tap-pop', 'aria-live': 'polite' });
     const tapBtn = h('button', { class: 'tapbtn', type: 'button', 'aria-label': '叩く' },
       h('span', {}, 'ここを叩く'), h('kbd', {}, 'Space'));
+    const assignments = getSettings('mode', 'beatPads', EMPTY_PADS);
+    const drums = new Map(Object.entries(DRUMS).map(([id, label], i) => [
+      id, h('button', { type: 'button', class: 'beat-key', dataset: { drum: id } },
+        h('span', {}, label), h('kbd', {}, String(i + 1))),
+    ]));
+    const pads = h('div', { class: 'beat-grid beat-live', role: 'group', 'aria-label': 'ビートパッド' }, [...drums.values()]);
     root.replaceChildren(
       h('div', { class: 'runbar' }, progress, h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
       h('div', { class: 'pbar' }, h('span')),
       h('div', { class: 'stage-wrap' }, stage, count),
       pop,
-      tapBtn,
+      ms.pads ? pads : tapBtn,
     );
     const perRow = root.clientWidth < 560 ? 1 : 2;
     // 開発中だけ、自動テストから判定を覗けるようにする
@@ -114,13 +122,16 @@ export function mountTap(root, { game, gen, life, query }) {
       pop.classList.add('go');
     };
 
-    function tap() {
+    function tap(drum = 'kick', value = 100, feedback = true) {
       if (ended) return;
-      tapBtn.classList.remove('hit');
-      void tapBtn.offsetWidth;
-      tapBtn.classList.add('hit');
-      if (!eng) return;
-      const r = eng.press('tap', clock() - offset);
+      const now = clock() - offset;
+      const button = ms.pads ? drums.get(drum) : tapBtn;
+      button.classList.remove('hit');
+      void button.offsetWidth;
+      button.classList.add('hit');
+      if (ms.pads && sound && feedback) drumAt(drum, audioNow(), 0.4 + value / 210);
+      if (!eng || now < cur.youStart - WINDOWS.good) return;
+      const r = eng.press('tap', now);
       if (!r) {
         extra++;
         showPop('…', COLOR.mute);
@@ -146,9 +157,9 @@ export function mountTap(root, { game, gen, life, query }) {
       const bars = q.prompt.measures.length;
       const t0 = clock() + 0.35;
       const listenStart = t0 + perBar * beat; // 数えのあと
-      const youStart = ms.listen ? listenStart + (bars + 1) * beat * bpm : listenStart; // お手本のあと、もう 1 小節数える
+      const youStart = ms.listen ? listenStart + (bars + 1) * perBar * beat : listenStart; // お手本のあと、もう 1 小節数える
       const end = youStart + bars * perBar * beat;
-      cur = { q, r, notes: r.notes };
+      cur = { q, r, notes: r.notes, youStart };
       // メトロノームと、お手本の音を予約
       if (sound) {
         for (let t = t0, k = 0; t < end - 1e-6; t += beat, k++) if (ms.metronome || t < listenStart || (ms.listen && t >= listenStart + bars * perBar * beat && t < youStart)) clickAt(t, k % perBar === 0);
@@ -189,6 +200,7 @@ export function mountTap(root, { game, gen, life, query }) {
         };
         requestAnimationFrame(frame);
       });
+      if (!L.alive || ended) return;
       eng.sweep(Infinity).forEach(judged);
       eng = null;
       done++;
@@ -203,23 +215,35 @@ export function mountTap(root, { game, gen, life, query }) {
       result(seed, { log, extra, completed, weights, note });
     }
 
-    tapBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      tap();
-    });
+    for (const [drum, button] of ms.pads ? drums : [['kick', tapBtn]]) {
+      L.on(button, 'pointerdown', (e) => {
+        e.preventDefault();
+        tap(drum);
+      });
+      L.on(button, 'click', e => { if (e.detail === 0) tap(drum); });
+    }
     L.on(window, 'keydown', (e) => {
       if (typingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') return finish(false);
       // Space・Enter・文字のキーで叩く（Tab などは除く）
       if (e.key === ' ' || e.key === 'Enter' || /^[a-z0-9]$/i.test(e.key)) {
         e.preventDefault();
-        tap();
+        const focused = e.target?.dataset?.drum;
+        tap(Object.keys(DRUMS)[Number(e.key) - 1] ?? focused ?? 'kick');
       }
     });
     L.on(document, 'visibilitychange', () => {
       if (document.hidden) finish(false, '画面を離れたので止めました。');
     });
-    onMidiNote(L, () => tap());
+    onMidiNote(L, (_m, _sounding, hit) => {
+      if (hit) tap(drumFor(hit, assignments), hit.value);
+      else tap('kick', 100, false); // マイクで拾った音をスピーカーへ返さない
+    });
+    onMidiInput(L, hit => {
+      if (hit.type !== 'cc') return;
+      const drum = drumFor(hit, assignments);
+      if (drum) tap(drum, hit.value);
+    });
 
     while (!ended && done < total) {
       await playOne();

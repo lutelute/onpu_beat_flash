@@ -1,5 +1,6 @@
 // 遊び方どうしで使う画面の部品（設定の画面・問題の見せ方・結果の画面と内訳）
 import { h, fmtSec, pct, onControl } from '../ui/dom.js';
+import { midiPanel } from '../ui/midiPanel.js';
 import { ensureAudio } from '../render/audio.js';
 import { weakWeight } from '../core/store.js';
 import { settingsForm } from '../ui/form.js';
@@ -158,6 +159,7 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
     : null;
   root.replaceChildren(...[
     h('p', { class: 'lead' }, game.lead),
+    ['tap', 'battle', 'rhythm', 'flash', 'pitch', 'quick', 'chord'].includes(game.id) ? midiPanel(L, true) : null,
     sharedSeed ? h('p', { class: 'notice' }, `共有された設定と問題（問題番号 #${sharedSeed}）で開きました。「はじめる」でその問題が出ます。`) : null,
     ...(modeFirst ? [modeCard, genCard] : [genCard, modeCard]),
     moreCard,

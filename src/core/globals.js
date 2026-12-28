@@ -32,7 +32,7 @@ export const globalFields = () => [
   },
   {
     key: 'midi', type: 'toggle', label: 'MIDI 鍵盤で答える',
-    note: 'つないだ電子ピアノなどの鍵盤で答えられます（Chrome・Edge）。iPhone・iPad の Safari は対応していません',
+    note: '鍵盤やビートパッドを押して「受信」が出るか確認できます。iPad の Safari では Web MIDI を使えません',
   },
   {
     key: 'mic', type: 'toggle', label: 'マイクで答える（楽器・声）',

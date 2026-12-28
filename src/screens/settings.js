@@ -5,34 +5,22 @@ import { globalSettings, setGlobal } from '../core/store.js';
 import { globalFields } from '../core/globals.js';
 import { setVolume, playEvents } from '../render/audio.js';
 import { applyTheme } from '../ui/theme.js';
-import { enableMidi, midiStatus, onMidiStatus, onMidiNote } from '../ui/midi.js';
+import { enableMidi } from '../ui/midi.js';
+import { midiLabel } from '../core/music.js';
+import { midiPanel } from '../ui/midiPanel.js';
 import { micDiagView } from '../ui/micDiag.js';
 import { enableMic, micStatus, onMicStatus, onMicLevel, micFloor, measureRoom, hearing, listMics, micDeviceId, reopenMic, onMicDevices, checkMicPitch, micName } from '../ui/mic.js';
-import { midiLabel } from '../core/music.js';
 import { pickSens, micSens, tune, judgeMicPitch } from '../core/pitch.js';
 
 export function mountSettings(root, { life }) {
-  const midiLine = h('div', { class: 'field-note midi-status', 'aria-live': 'polite' });
-  // 鍵盤を押すと、受け取った音をここに出す（つないだ鍵盤がちゃんと届いているか確かめる用）
-  const midiNote = h('div', { class: 'field-note midi-note', hidden: true });
-  const showMidi = (st) => {
-    midiLine.textContent = globalSettings().midi ? st.text : '';
-    if (!globalSettings().midi) midiNote.hidden = true;
-  };
-  showMidi(midiStatus());
-  onMidiStatus(showMidi, life);
-  onMidiNote(life, (m) => {
-    if (!globalSettings().midi) return; // マイクで聞こえた音は、マイクの項目の下のメーターに出る
-    midiNote.hidden = false;
-    midiNote.textContent = `受け取った音: ${midiLabel(m, globalSettings().naming)}（MIDI ${m}）`;
-  });
+  const midiBox = midiPanel(life);
   const onChange = (v) => {
     const old = { ...globalSettings() };
     setGlobal(v);
     setVolume(v.volume);
     if (v.volume !== old.volume) playEvents([{ midi: [60, 64, 67], t: 0, d: 0.6 }]);
     if (v.theme !== old.theme) applyTheme(v.theme);
-    if (v.midi !== old.midi) enableMidi(v.midi).then(showMidi);
+    if (v.midi !== old.midi) enableMidi(v.midi);
     if (v.mic !== old.mic) enableMic(v.mic).then(mic.show);
     if (v.micSens !== old.micSens) mic.said('');
   };
@@ -44,7 +32,6 @@ export function mountSettings(root, { life }) {
     form = fresh;
   });
   // MIDI とマイクの様子は、それぞれをオンにする項目のすぐ下に出す（オンにしたところで、届いているか分かるように）
-  const midiBox = h('div', { class: 'device-box' }, midiLine, midiNote);
   const makeForm = () => settingsForm({ fields: globalFields, values: globalSettings(), onChange, after: { midi: midiBox, mic: mic.el } });
   let form = makeForm();
   root.replaceChildren(
