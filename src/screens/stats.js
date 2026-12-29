@@ -21,7 +21,8 @@ export function mountStats(root, { life }) {
       const gen = GENERATORS[id];
       return (gen.spaces ?? [{ id: gen.space, title: gen.title }]).map((sp) => earSection(gen, sp, g.naming));
     });
-    const sections = [readingSection(g.naming), ...ears].filter(Boolean);
+    const heard = ears.filter(Boolean);
+    const sections = [readingSection(g.naming), heard.length ? h('div', { class: heard.length > 1 ? 'cols' : '' }, heard) : null].filter(Boolean);
     root.replaceChildren(
       h('p', { class: 'lead' }, `これまでに答えた全部の記録です。色は正答率、下の数字は正解までの平均時間（秒）。${whereText()}`),
       ...(sections.length ? sections : [h('section', { class: 'card' }, h('p', {}, 'まだ記録がありません。ゲームで遊ぶとここにたまります。'))]),

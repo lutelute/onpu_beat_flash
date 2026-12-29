@@ -7,11 +7,12 @@
 // 旋律が順番どおりに降りてきて、倒していくと曲になる（core/songs.js）。どちらも加線 1 本までの範囲で、音部記号は出題の設定を使う。
 // しかけ（core/arts.js）：フェルマータ・特別な敵・ステージクリアごとのカード。ボスだけの戦いには入れない（星の条件をそろえるため）。
 // 照準：画面をタップ（マウスなら重ねる）すると、同じ音の敵が 2 つ以上いるとき照準に近いほうを撃つ。
+// 難しさ・音の範囲・近い敵の音名は、遊びながら変えられる（ui/runTools.js。上の帯と、一時停止の札）。
 // 進行と判定は core/battleEngine.js、絵は render/battleCanvas.js。
 // 答えは記録（苦手な音）にも数える。外したときは、いちばん近い敵の音をまちがえたものとして数える。
 import { h, typingInField, onControl } from '../ui/dom.js';
 import { makePad } from '../ui/pads.js';
-import { midiStatus, onMidiNote, onMidiStatus } from '../ui/midi.js';
+import { onMidiNote } from '../ui/midi.js';
 import { onMicLevel } from '../ui/mic.js';
 import { makeRng, newSeed } from '../core/rng.js';
 import { RANGES, CLEF_ORDER, CLEFS, chromaNameFlat } from '../core/music.js';
@@ -19,14 +20,16 @@ import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, off
 import { audioReady, playEvents, stopAll, sfx } from '../render/audio.js';
 import { makeGroove } from '../render/groove.js';
 import { playTimeline, songEvents } from '../render/songPlayer.js';
-import { battleStars, LEVELS, makeBattle, multiplier, SPEEDS, stageParams } from '../core/battleEngine.js';
+import { battleStars, LEVELS, makeBattle, multiplier, rankOfTime, SPEEDS, stageParams } from '../core/battleEngine.js';
+import { easiest, rankOf, spanText } from '../core/ladder.js';
+import { runTools } from '../ui/runTools.js';
 import { FERMATA } from '../core/arts.js';
 import { KEY_CHOICES, TYPE_CHOICES, clarify, phrasePlan, scaleOfStage, scaleStep, signatureText, staffQuestion, wavePlan } from '../core/scales.js';
 import { DENSITY, SONG_LENGTH, planSong, songQuestions } from '../core/songs.js';
 import { allSongs, songById } from '../core/songStore.js';
 import { mark, note } from '../core/progress.js';
 import { makeBattleView } from '../render/battleCanvas.js';
-import { breakdown, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
+import { breakdown, changedText, laddersOf, liveSteps, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
 import { reviewMisses } from './quiz.js';
 import { readShared } from './share.js';
 import { makeBattleHud, ownedChips } from '../ui/battleHud.js';
@@ -41,6 +44,8 @@ const LENGTH = {
 // 難しさ。設定と記録の中の名前（speed: slow・normal・fast）は、「敵の速さ」と呼んでいた 2.4 までと同じ
 const SPEED_LABEL = { slow: 'やさしい', normal: 'ふつう', fast: 'むずかしい', expert: '達人', auto: 'おまかせ' };
 const STEPS = ['slow', 'normal', 'fast', 'expert']; // やさしい順
+// 遊びながら変える段。おまかせは左の端（曲・ボスだけの戦いには無い）
+const LEVEL_STEPS = ['auto', ...STEPS].map((id) => ({ id, label: SPEED_LABEL[id] }));
 const PACE_KEEP = { pace: 1 }; // おまかせの、前の回の終わりの速さ（次の回はここから始める）
 const sec = (ms) => `${(ms / 1000).toFixed(2)}秒`;
 
@@ -342,7 +347,7 @@ export function mountBattle(root, { game, gen, life, query }) {
     const rngQ = makeRng(seed);
     const rngClef = makeRng(seed + 7919);
     const rng = makeRng(seed + 104729);
-    const weight = weightFn(weights);
+    let weight = weightFn(weights);
     let prev = null;
     const grow = isGrow(ms);
     const trial = isTrial(ms);
@@ -399,8 +404,48 @@ export function mountBattle(root, { game, gen, life, query }) {
       return Array.from({ length: k }, () => ask(one));
     };
 
+    // 遊びながら変えるもの：難しさ、（この設定で戦うときだけ）音の範囲、近い敵の音名
+    const used = []; // 答えたとき・届かれたときの { speed, range }。記録は、いちばんやさしかったものにする
+    let changed = false; // 途中で出題を変えたか（同じ展開は出せない）
+    const rate0 = SPEEDS[speedOf(ms)]; // 曲の並びを作ったときの速さ
+    const ranges = laddersOf(gen).range;
+    let wide = gsOf(first).range; // いまの面で使った、いちばん広い範囲（札は、これが入る高さにする）
+    const levels = LEVEL_STEPS.filter((o) => o.id !== 'auto' || !(trial || tune));
+    const saveMode = (p) => saveSettings('mode', game.id, (ms = { ...ms, ...p }));
+    let b = null; // 進行（core/battleEngine.js）
+    const tools = runTools({ L, items: [
+      {
+        id: 'speed', type: 'step', label: '難しさ', main: true, options: levels, get: () => speedOf(ms),
+        // おまかせのあいだは、いまの速さにいちばん近い段から上げ下げする
+        rank: () => {
+          if (speedOf(ms) !== 'auto') return rankOf(levels, speedOf(ms));
+          const r = b ? rankOfTime(b.s.pace, STEPS) : 1;
+          return r < 0 ? 0 : 1 + r;
+        },
+        text: (id) => SPEED_LABEL[id],
+        set: (speed) => {
+          if (speedOf(ms) === 'auto' && b.s.tuned) saveSettings('mode', 'battlePace', { pace: Math.round(b.s.pace * 100) / 100 });
+          saveMode({ speed });
+          b.retune({ speed: LEVELS[speed], adapt: speed === 'auto', songRate: rate0 / SPEEDS[speed] });
+        },
+      },
+      ...(grow || fixedGs ? [] : liveSteps(gen, { keys: ['range'], get: () => gs, set: (p) => {
+        saveSettings('gen', gen.id, (gs = { ...gs, ...p }));
+        weights = snapshotWeights(gen, gs);
+        weight = weightFn(weights);
+        changed = true;
+        // 広げたら、札の高さと答えるところも広げる。縮めるのは、敵がいなくなる次のステージから
+        if (rankOf(ranges, gs.range) > rankOf(ranges, wide)) fit({ ...gs, range: (wide = gs.range) });
+        hud.say('次に出てくる敵から変わります', '', 1600);
+      } })),
+      { id: 'hint', type: 'switch', label: '近い敵の音名', get: () => ms.hint, set: (hint) => {
+        saveMode({ hint });
+        b.retune({ hint });
+      } },
+    ] });
+
     // 画面：上に状態（ui/battleHud.js）、真ん中に戦場（render/battleCanvas.js）、下に答え（ui/pads.js）
-    const hud = makeBattleHud({ onPause: () => pause(true), onResume: () => pause(false), onQuit: () => finish('quit'), onPick: choose, onFermata: useFermata });
+    const hud = makeBattleHud({ onPause: () => pause(true), onResume: () => pause(false), onQuit: () => finish('quit'), onPick: choose, onFermata: useFermata, tools: { bar: tools.el, card: tools.view(undefined, 'run-tools in-card') } });
     const around = ms.field === 'around';
     const canvas = h('canvas', {
       class: 'battle-canvas',
@@ -429,17 +474,22 @@ export function mountBattle(root, { game, gen, life, query }) {
       sceneOf: scale ? (n) => ((n - 1) % 6) + 1 : tune ? () => ([...tune.id].reduce((a, c) => a + c.charCodeAt(0), 0) % 5) + 1 : undefined,
     });
     const flash = ms.look === 'flash';
-    const b = makeBattle({
+    b = makeBattle({
       rng, make, makePhrase, field: ms.field, ...view.resize(),
       speed: LEVELS[speedOf(ms)] ?? 1, pace: getSettings('mode', 'battlePace', PACE_KEEP).pace * 1.06, first, stages: lastStage, bossOnly: trial, hint: ms.hint, adapt: speedOf(ms) === 'auto',
       waveQuota: scale ? (n, w) => wavePlan(n, w).list.length : null,
       song: plan ? songForEngine(plan, bossFrom) : null,
       arts: hasArts(ms), rngArts: makeRng(seed + 15485863), autoFermata: g.mic || g.midi,
     });
-    // 「だんだん広がる」：ステージが替わったら、パネルの高さと答えるところを合わせ直す（敵はいない時）
+    // ステージが替わったら（敵はいない時）、パネルの高さと答えるところを合わせ直す（「だんだん広がる」と、途中で範囲を変えたとき）
     function applyStage(n) {
-      if (!grow) return;
       const sg = gsOf(n);
+      if (!grow && sg.range === wide) return;
+      wide = sg.range;
+      fit(sg);
+    }
+    /** 札の高さと答えるところを、出題 sg に合わせる */
+    function fit(sg) {
       view.configure({ frame: RANGES[sg.range], clefs: sg.clefs });
       b.setLayout(view.resize());
       const spec = padOf(sg);
@@ -522,7 +572,7 @@ export function mountBattle(root, { game, gen, life, query }) {
       stopTail();
       for (const x of n.tail) {
         if (x.t < 0.02) playEvents([{ midi: x.midi, t: 0, d: x.d }], { delay: 0.005, vel: 0.34 });
-        else tail.add(L.timeout(() => playEvents([{ midi: x.midi, t: 0, d: x.d }], { delay: 0.005, vel: 0.34 }), x.t * 1000));
+        else tail.add(L.timeout(() => playEvents([{ midi: x.midi, t: 0, d: x.d / b.s.songRate }], { delay: 0.005, vel: 0.34 }), (x.t * 1000) / b.s.songRate));
       }
     }
     // 成績に数える（ミ♯・シ♯ のような、譜読みの記録に無い綴りは数えない）
@@ -544,6 +594,7 @@ export function mountBattle(root, { game, gen, life, query }) {
     // 出来事 → 絵・音・記録・見出し
     function handle(events) {
       for (const ev of events) {
+        if (['hit', 'boss', 'miss', 'breach', 'bossBreach'].includes(ev.type)) used.push({ speed: speedOf(ms), range: gs.range });
         view.fx(ev, b.s);
         if (ev.type === 'hit') flashKey(ev.q.answer, 'ok');
         else if (ev.type === 'boss') flashKey(ev.q.answer, 'ok');
@@ -601,6 +652,7 @@ export function mountBattle(root, { game, gen, life, query }) {
             fx('tick');
           }
         } else if (ev.type === 'pace') {
+          tools.draw(); // おまかせの、いまの速さの目盛り
           paceNote = ev.slower ? '少しゆっくりにします' : '少し速くします';
           if (b.s.phase === 'wave') { // はじめの群れの途中で合わせたとき
             hud.say(`おまかせ：${paceNote}`, '', 1600);
@@ -707,7 +759,7 @@ export function mountBattle(root, { game, gen, life, query }) {
       ended = true;
       stopAll();
       L.end();
-      result(seed, how, weights);
+      result(seed, how, { weights, used, changed });
     }
 
     L.on(window, 'keydown', (e) => {
@@ -740,11 +792,6 @@ export function mountBattle(root, { game, gen, life, query }) {
     });
     L.on(window, 'blur', () => pause(true));
     onMidiNote(L, (m) => pad.handleMidi(m));
-    // MIDI 鍵盤で弾くときは、画面の鍵盤を細くして戦場にゆずる（細くても押せる）
-    const slim = () => root.classList.toggle('midi-play', midiStatus().state === 'on');
-    slim();
-    onMidiStatus(slim, L);
-    L.signal.addEventListener('abort', () => root.classList.remove('midi-play'), { once: true });
     // マイク：聞こえている音を砲台の横に出す（何に聞こえているか分かるように）
     let heard;
     if (g.mic) {
@@ -764,8 +811,12 @@ export function mountBattle(root, { game, gen, life, query }) {
   }
 
   // ---------------- 結果 ----------------
-  function result(seed, how, weights) {
+  function result(seed, how, { weights, used, changed }) {
     const L = life.child();
+    // 途中で変えたら、いちばんやさしかった難しさ・範囲の記録にする
+    const low = easiest(used, { speed: LEVEL_STEPS, range: laddersOf(gen).range });
+    const kms = { ...ms, speed: low.speed ?? ms.speed };
+    const kgs = { ...gs, range: low.range ?? gs.range };
     const g = globalSettings();
     const s = engine.s;
     // 内訳と復習では、♯・♭ の付いた形で見せる（調号で読んだときの問題は、そのままでは調号が見えない）
@@ -777,9 +828,9 @@ export function mountBattle(root, { game, gen, life, query }) {
     // 曲：弾けた音（同じ音を 2 度数えない）
     const hitNotes = new Set(tune ? s.log.filter((r) => r.ok && r.q.song).map((r) => r.q.song.i) : []);
     const stars = trial ? battleStars(s) : 0;
-    const newStars = stars > 0 && offerRecord(starKey(gs, ms), stars);
-    const isNew = !trial && s.score > 0 && offerRecord(recordKey(gen, gs, ms), s.score);
-    const rec = getRecord(recordKey(gen, gs, ms));
+    const newStars = stars > 0 && offerRecord(starKey(kgs, kms), stars);
+    const isNew = !trial && s.score > 0 && offerRecord(recordKey(gen, kgs, kms), s.score);
+    const rec = getRecord(recordKey(gen, kgs, kms));
     const won = how === 'won';
     if (speedOf(ms) === 'auto' && s.tuned) saveSettings('mode', 'battlePace', { pace: Math.round(s.pace * 100) / 100 });
     note('kills', s.kills);
@@ -806,7 +857,7 @@ export function mountBattle(root, { game, gen, life, query }) {
     resultScreen({
       root, L, pass: won,
       title: won ? (tune ? (s.fullCombo ? '完全な演奏！' : '演奏おわり！') : !trial ? 'クリア！' : ms.play === 'rush' ? '全ボス撃破！' : 'ボス撃破！') : how === 'over' ? 'ゲームオーバー' : '途中までの結果',
-      sub: `${reached}・${ms.field === 'around' ? '四方から・' : ''}${ms.look === 'flash' ? `フラッシュ ${sec(ms.flashMs)}・` : ''}${SPEED_LABEL[speedOf(ms)]}`,
+      sub: `${reached}・${ms.field === 'around' ? '四方から・' : ''}${ms.look === 'flash' ? `フラッシュ ${sec(ms.flashMs)}・` : ''}${[spanText(used.map((u) => u.speed), LEVEL_STEPS) || SPEED_LABEL[speedOf(ms)], changed ? changedText(gen, used.map((u) => ({ ...gs, range: u.range }))) : ''].filter(Boolean).join('・')}`,
       badge: newStars ? '星の記録を更新' : isNew ? 'ハイスコア更新' : null,
       tiles: trial ? [
         ['星', starText(stars), newStars ? 'ok' : ''],
@@ -835,9 +886,9 @@ export function mountBattle(root, { game, gen, life, query }) {
         breakdown(gen, gs, log.map((r) => ({ q: r.q, id: r.id, ok: r.ok, ms: r.ms ?? 0 })), g.naming),
       ].filter(Boolean),
       primary: ['もう一度（新しい展開）', () => run(newSeed())],
-      review: reviewMisses({ root, life, gen, gs: isGrow(ms) || isScale(ms) || tune ? allGs() : gs, log }),
-      secondary: [onward ?? ['同じ展開で再挑戦', () => run(seed, weights)], next && [`難しさを「${SPEED_LABEL[next]}」に`, () => retry(next)], ['設定を変える', setup]].filter(Boolean),
-      foot: [h('span', {}, trial ? `最高の星: ${starText(bestStars(gs, ms))}` : `ハイスコア: ${rec == null ? '—' : rec.toLocaleString()}`), tune?.own ? null : shareButton(game, gs, ms, seed)],
+      review: reviewMisses({ root, life, gen, gs: isGrow(ms) || isScale(ms) || tune ? allGs() : changed ? { ...gs, range: 'ledger3' } : gs, log }),
+      secondary: [onward ?? (changed ? null : ['同じ展開で再挑戦', () => run(seed, weights)]), next && [`難しさを「${SPEED_LABEL[next]}」に`, () => retry(next)], ['設定を変える', setup]].filter(Boolean),
+      foot: [h('span', {}, trial ? `最高の星: ${starText(bestStars(kgs, kms))}` : `ハイスコア: ${rec == null ? '—' : rec.toLocaleString()}`), tune?.own ? null : shareButton(game, gs, ms, changed ? null : seed)],
     });
   }
 }

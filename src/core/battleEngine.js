@@ -31,6 +31,7 @@
 //   b.fermata()     フェルマータを使う（たまっているとき）
 //   b.choose(i)     カードを選ぶ（場面 'choice' のとき）
 //   b.peek()        「もう一度見る」（フラッシュ表示で消えた音符を見せ直す。コンボは切れる）
+//   b.retune({ speed, adapt, hint, songRate })  遊びながら難しさを変える（いる敵の速さも、その場で変わる）
 //   b.take()        起きたこと（出現・命中・突破・場面の切り替え…）を取り出す。描画と音はこれを見て出す
 //   b.setLayout(layout)   画面の大きさが変わったとき（layout は絵の側の layout() の結果）
 //   b.s             いまの状態（描画が読む）
@@ -93,6 +94,12 @@ export function stageParams(n, speed = 1) {
     bossFall: Math.max(24, 46 - 4 * k) * speed, // ボスが砦まで降りる秒数
     minion: Math.max(2.6, 5.2 - 0.4 * k) * speed, // ボスが手下を出す間隔
   };
+}
+
+/** いまの時間の倍率（おまかせの動いた先など）が、段 steps（LEVELS の名前。やさしい順）の何番めにあたるか。間なら 0.5 きざみ */
+export function rankOfTime(time, steps) {
+  const i = steps.findIndex((id) => Math.abs(LEVELS[id] - time) < 0.02);
+  return i >= 0 ? i : steps.filter((id) => LEVELS[id] > time).length - 0.5;
 }
 
 /** 曲で戦うときの難しさ。敵の間隔（gap 秒）から、同時に 5 体くらい見える速さで降ろす */
@@ -173,7 +180,8 @@ export function makeBattle({
     pace: adapt ? Math.min(PACE.max, Math.max(PACE.min, pace)) : 1, // おまかせの時間の倍率（adapt のときだけ動く）
     tuned: false, // おまかせ：この回の速さを 1 度でも合わせたか（はじめの群れでは、途中でも合わせる）
     w: null, // いまの群れの出来（おまかせ用）
-    songT: 0, // 曲の時計（秒）
+    songT: 0, // 曲の時計（はじめのテンポでの秒）
+    songRate: 1, // 曲の時計の進み（途中で難しさを変えたとき。大きいほど速い）
     // しかけ
     arts,
     gauge: 0, // フェルマータのたまり（0〜1）
@@ -188,7 +196,7 @@ export function makeBattle({
   const events = [];
   let nextId = 1;
   const paramsOf = () => {
-    const p = song ? { ...songParams(song.gap, song.notes.length - song.finale.reduce((a, b) => a + b, 0)), bossHp: song.finale.length } : stageParams(s.stage, speed * s.pace);
+    const p = song ? { ...songParams(song.gap / s.songRate, song.notes.length - song.finale.reduce((a, b) => a + b, 0)), bossHp: song.finale.length } : stageParams(s.stage, speed * s.pace);
     if (waveQuota && !song) p.quota = waveQuota(s.stage, s.wave);
     if (s.mods.slow !== 1) for (const k of ['fall', 'bossFall']) p[k] *= s.mods.slow;
     return p;
@@ -350,7 +358,7 @@ export function makeBattle({
   function spawnSong(dt) {
     if (s.spawned >= P.quota) return;
     const n = song.notes[s.spawned];
-    s.songT += dt;
+    s.songT += dt * s.songRate;
     // 画面に誰もいなければ、長い休みは詰める
     if (!live().length && n.t - s.songT > 0.8) s.songT = n.t - 0.8;
     if (s.songT < n.t) return;
@@ -770,9 +778,30 @@ export function makeBattle({
     return true;
   }
 
+  /**
+   * 遊びながら難しさを変える。渡したものだけ変わる
+   * @param o.speed 時間の倍率、o.adapt おまかせか（続きは、いまの速さから）、o.hint 近づいた敵に音名を出すか、o.songRate 曲の時計の進み
+   */
+  function retune(o) {
+    const before = { every: P.every, minion: P.minion, time: speed * s.pace };
+    if (o.speed != null) speed = o.speed;
+    if (o.adapt != null && o.adapt !== adapt) {
+      adapt = o.adapt;
+      s.pace = adapt ? Math.min(PACE.max, Math.max(PACE.min, before.time / speed)) : 1;
+      s.w = newW();
+    }
+    if (o.hint != null) hint = o.hint;
+    if (o.songRate != null) s.songRate = o.songRate;
+    refreshP();
+    // 次の敵・手下を待つ残りの時間も、同じ割合で縮める（伸ばす）
+    if (!song) s.spawnLeft *= P.every / before.every;
+    if (s.boss && Number.isFinite(P.minion)) s.boss.minionLeft *= P.minion / before.minion;
+  }
+
   return {
     s,
     step,
+    retune,
     press,
     peek,
     choose,

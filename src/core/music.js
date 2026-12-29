@@ -28,11 +28,11 @@ export const CLEF_ORDER = ['tenor', 'alto', 'soprano', 'mezzo', 'baritone', 'tre
 
 // 出題する範囲。第1線を 0、第5線を 8 とした位置で決める（音部記号によらない）
 export const RANGES = {
-  staff: { label: '五線の中だけ', lo: 0, hi: 8 },
-  near: { label: '五線＋すぐ上下の間', lo: -1, hi: 9 },
-  ledger1: { label: '加線1本まで', lo: -3, hi: 11 },
-  ledger2: { label: '加線2本まで', lo: -5, hi: 13 },
-  ledger3: { label: '加線3本まで', lo: -7, hi: 15 },
+  staff: { label: '五線の中だけ', short: '五線の中', lo: 0, hi: 8 },
+  near: { label: '五線＋すぐ上下の間', short: '五線のすぐ外', lo: -1, hi: 9 },
+  ledger1: { label: '加線1本まで', short: '加線1本', lo: -3, hi: 11 },
+  ledger2: { label: '加線2本まで', short: '加線2本', lo: -5, hi: 13 },
+  ledger3: { label: '加線3本まで', short: '加線3本', lo: -7, hi: 15 },
 };
 export const RANGE_ORDER = ['staff', 'near', 'ledger1', 'ledger2', 'ledger3'];
 

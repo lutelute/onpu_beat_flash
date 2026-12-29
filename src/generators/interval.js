@@ -50,6 +50,15 @@ export const interval = {
     weakField,
   ],
 
+  live: [
+    {
+      key: 'set', label: '難しさ',
+      options: [['M3', 'P5', 'P8'], ['M2', 'M3', 'P4', 'P5', 'P8'], INTERVALS.map((x) => x.id)].map((id) => ({ id, label: `${id.length}種類` })),
+      text: (v) => `${v.length}種類`,
+    },
+    { key: 'dir', label: '鳴らし方', options: [{ id: 'up', label: '上行' }, { id: 'down', label: '下行' }, { id: 'harm', label: '同時' }, { id: 'mix', label: 'まぜる' }] },
+  ],
+
   allKeys: () => INTERVALS.map((x) => x.id),
   pool: (s) => INTERVALS.filter((x) => s.set.includes(x.id)).map((x) => ({ key: x.id, ...x })),
 

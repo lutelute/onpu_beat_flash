@@ -1,7 +1,7 @@
 // オトバトルの難しさ：1 音を答えるのに決まった秒数かかる「模擬の人」に 3 ステージ遊ばせ、段階がねらいどおりかを確かめる
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVELS, loadOf, makeBattle, nextPace, PACE } from '../src/core/battleEngine.js';
+import { LEVELS, loadOf, makeBattle, nextPace, PACE, rankOfTime } from '../src/core/battleEngine.js';
 import { battleGeometry, engineLayout } from '../src/core/battleLayout.js';
 import { makeRng } from '../src/core/rng.js';
 
@@ -93,4 +93,79 @@ test('おまかせの計算：答える速さに合わせ、届かれたら速�
   assert.equal(nextPace(PACE.min, w({ busy: 1 }), o), PACE.min);
   assert.equal(nextPace(PACE.max, w({ busy: 60, breaches: 3 }), o), PACE.max);
   assert.ok(loadOf(1) < loadOf(3) && loadOf(99) <= 0.9);
+});
+
+// ---------------- 遊びながら難しさを変える（retune） ----------------
+const battle = (o = {}) => {
+  const rng = makeRng(3);
+  let n = 0;
+  const make = () => ({ key: `k${n}`, answer: String(n++ % 7), prompt: {} });
+  return makeBattle({ rng, make, makePhrase: (k) => Array.from({ length: k }, make), cols: 6, rowH: 0.2, bossH: 0.3, hearts: 99, ...o });
+};
+const go = (b, sec) => { for (let t = 0; t < sec; t += 1 / 60) b.step(1 / 60); };
+
+test('途中で難しさを上げると、いる敵の降りる速さも、次の敵までの間も、その場で変わる', () => {
+  const b = battle();
+  go(b, 4);
+  const e = b.s.enemies[0];
+  const speed = () => { const y = e.y; go(b, 0.5); return e.y - y; };
+  const slow = speed();
+  const left = b.s.spawnLeft;
+  b.retune({ speed: LEVELS.fast });
+  assert.ok(Math.abs(b.s.spawnLeft / left - LEVELS.fast) < 1e-9);
+  assert.ok(Math.abs(speed() / slow - 1 / LEVELS.fast) < 0.02);
+  assert.equal(b.s.stage, 1);
+});
+
+test('おまかせに切り替えると、いまの速さから続ける。決まった難しさに戻すと、その速さになる', () => {
+  const b = battle({ speed: LEVELS.fast });
+  go(b, 3);
+  const fall = b.params().fall;
+  b.retune({ speed: LEVELS.auto, adapt: true });
+  assert.ok(Math.abs(b.params().fall - fall) < 1e-9);
+  assert.equal(rankOfTime(b.s.pace, ['slow', 'normal', 'fast', 'expert']), 2);
+  b.retune({ speed: LEVELS.slow, adapt: false });
+  assert.equal(b.s.pace, 1);
+  assert.ok(b.params().fall > fall * 2);
+});
+
+test('近い敵の音名は、途中でオンにするとすぐ出て、オフにすると次から出ない', () => {
+  const b = battle();
+  go(b, 9.5);
+  assert.ok(b.s.enemies.some((e) => e.y >= 0.62) && b.s.enemies.every((e) => !e.hinted));
+  b.retune({ hint: true });
+  go(b, 0.05);
+  assert.ok(b.s.enemies.some((e) => e.hinted));
+  b.retune({ hint: false });
+  const before = b.s.enemies.filter((e) => e.hinted).length;
+  go(b, 2);
+  assert.ok(b.s.enemies.filter((e) => e.hinted).length <= before);
+});
+
+test('曲：途中で速くすると、並びはそのままで、音の来る間と降りる速さが変わる', () => {
+  const notes = Array.from({ length: 12 }, (_, i) => ({ t: i, x: 0.5 }));
+  const at = (rate) => {
+    const b = battle({ song: { notes, finale: [], gap: 1 } });
+    if (rate) b.retune({ songRate: rate });
+    const born = [];
+    for (let t = 0; t < 12; t += 1 / 60) {
+      b.step(1 / 60);
+      for (const ev of b.take()) if (ev.type === 'spawn') born.push(b.s.t);
+      for (const e of b.s.enemies) if (e.y > 0.3) b.press(e.q.answer);
+    }
+    return { gap: born[4] - born[3], fall: b.params().fall, first: b.s.log.slice(0, 5).map((r) => r.q.key) };
+  };
+  const a = at(0);
+  const c = at(2);
+  assert.ok(Math.abs(a.gap - 1) < 0.05 && Math.abs(c.gap - 0.5) < 0.05, `${a.gap} ${c.gap}`);
+  assert.ok(c.fall < a.fall);
+  assert.deepEqual(a.first, c.first);
+});
+
+test('時間の倍率が、段の何番めか', () => {
+  const steps = ['slow', 'normal', 'fast', 'expert'];
+  assert.equal(rankOfTime(2.4, steps), -0.5);
+  assert.equal(rankOfTime(1, steps), 1);
+  assert.equal(rankOfTime(0.8, steps), 1.5);
+  assert.equal(rankOfTime(0.3, steps), 3.5);
 });

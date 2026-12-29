@@ -53,6 +53,10 @@ export const rhythmPattern = {
     { ...weakField, label: '苦手なリズムを多めに出す' },
   ],
 
+  live: [
+    { key: 'level', label: '難しさ', options: [{ id: '1', label: '四分・二分' }, { id: '2', label: '八分音符' }, { id: '3', label: '付点も' }, { id: '4', label: '十六分も' }] },
+  ],
+
   /** いまの設定で出る型 */
   pool: (s) => CELLS.filter((c) => c.level <= Number(s.level) && (s.rests || !c.rest)).map((c) => ({ key: c.id, ...c })),
   allKeys: () => CELLS.map((c) => c.id),

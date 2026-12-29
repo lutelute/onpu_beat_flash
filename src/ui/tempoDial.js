@@ -1,38 +1,44 @@
-// 演奏しながら回せるテンポのダイヤル。つまみを回す・＋−・マウスのホイール・↑↓ のどれでも変えられる
+// 演奏しながら回せるダイヤル（テンポ、1 音を見せる時間）。つまみを回す・＋−・マウスのホイール・↑↓ のどれでも変えられる
 import { h, typingInField } from './dom.js';
+import { rankOf, stepFrom } from '../core/ladder.js';
 
 const SWEEP = 270; // 端から端までの角度
 const TURN = 15; // 1 目盛りぶん回す角度
 
 /**
  * @param o.L                 場面の寿命（↑↓ のキーを受けるあいだ）
- * @param o.value             はじめのテンポ
- * @param o.min, o.max, o.step
- * @param o.onChange          (bpm) => void
+ * @param o.value             はじめの値
+ * @param o.min, o.max, o.step  目盛り（右へ回すほど大きい）
+ * @param o.values            目盛りを並べて渡すとき（左の端から順に。min・max・step の代わり）
+ * @param o.label, o.format   名前と、値の書き方
+ * @param o.onChange          (値) => void
  * @returns { el, value() }
  */
-export function tempoDial({ L, value, min, max, step, onChange }) {
-  let bpm = value;
-  const knob = h('div', { class: 'dial', role: 'slider', tabindex: '0', 'aria-label': 'テンポ', 'aria-valuemin': min, 'aria-valuemax': max }, h('i', {}));
+export function tempoDial({ L, value, min, max, step, values, onChange, label = 'テンポ', format = (v) => `♩ = ${v}` }) {
+  const marks = (values ?? Array.from({ length: Math.floor((max - min) / step) + 1 }, (_, i) => min + i * step)).map((id) => ({ id }));
+  const last = marks.length - 1;
+  let cur = value;
+  const knob = h('div', { class: 'dial', role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': last }, h('i', {}));
   const out = h('output', { class: 'dial-v' });
-  const btn = (label, name, n) => h('button', { type: 'button', class: 'dial-btn', 'aria-label': name, onclick: (e) => {
+  const btn = (text, name, n) => h('button', { type: 'button', class: 'dial-btn', 'aria-label': name, onclick: (e) => {
     move(n);
     if (e.detail) e.currentTarget.blur(); // 指で押したあとの Space を、叩くキーに戻す
-  } }, label);
+  } }, text);
   const draw = () => {
-    const k = (bpm - min) / (max - min);
+    const at = Math.min(last, Math.max(0, rankOf(marks, cur)));
+    const k = at / last;
     knob.style.setProperty('--k', k);
     knob.style.setProperty('--turn', `${(k - 0.5) * SWEEP}deg`);
-    knob.setAttribute('aria-valuenow', bpm);
-    knob.setAttribute('aria-valuetext', `♩ = ${bpm}`);
-    out.textContent = `♩ = ${bpm}`;
+    knob.setAttribute('aria-valuenow', at);
+    knob.setAttribute('aria-valuetext', format(cur));
+    out.textContent = format(cur);
   };
   function move(n) {
-    const next = Math.min(max, Math.max(min, bpm + n * step));
-    if (next === bpm) return;
-    bpm = next;
+    const next = stepFrom(marks, rankOf(marks, cur), n);
+    if (next === undefined) return;
+    cur = next;
     draw();
-    onChange(bpm);
+    onChange(cur);
   }
 
   // 回す：つまみの中心から見た指の角度の動きを足していく（指がつまみの外へ出ても続く）
@@ -65,7 +71,7 @@ export function tempoDial({ L, value, min, max, step, onChange }) {
     knob.classList.remove('on');
   };
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) knob.addEventListener(t, release);
-  const el = h('div', { class: 'tempo', role: 'group', 'aria-label': 'テンポ' }, btn('−', 'テンポを下げる', -1), knob, btn('＋', 'テンポを上げる', 1), out);
+  const el = h('div', { class: 'tempo', role: 'group', 'aria-label': label }, btn('−', `${label}を下げる`, -1), knob, btn('＋', `${label}を上げる`, 1), out);
   el.addEventListener('wheel', (e) => {
     e.preventDefault();
     move(e.deltaY < 0 ? 1 : -1);
@@ -78,7 +84,7 @@ export function tempoDial({ L, value, min, max, step, onChange }) {
     move(n);
   });
   draw();
-  return { el, value: () => bpm };
+  return { el, value: () => cur };
 }
 
 /** 演奏したテンポの書き方：変えなければ「♩ = 80」、変えたら「♩ = 80〜120」 */

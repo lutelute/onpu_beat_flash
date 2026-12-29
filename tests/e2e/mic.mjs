@@ -621,6 +621,37 @@ await scenario('なぞって採点：ドをのばすと、ドの帯だけ合っ�
   expect(drawn > 5000, `全体の帯が描かれていない（${drawn} 点）`);
 });
 
+await scenario('なぞって採点：歌っている途中でテンポ・きびしさ・お手本を変えても、帯と採点がそろい、最後まで続く', async () => {
+  await open('#/game/sing', {
+    global: global({ micInstrument: 'voice' }),
+    gen: { melody: { song: 'longtone', key: 'C', temper: 'equal' } },
+    mode: { sing: { bpm: 92, guide: 'none', metronome: true, strict: 'normal' } },
+    stats: {}, records: {},
+  });
+  await waitFor(async () => /マイクで聞いています/.test((await text('.sing-mic')) || ''), 6000);
+  await page.click('.actions.sticky .btn.primary');
+  const green = async () => (await text('.sing-note')) === 'ド' && (await page.$eval('.sing-dev', (e) => e.dataset.ok).catch(() => null)) === 'ok';
+  expect(await waitFor(green, 9000), 'はじめのドが合わない');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowUp');
+  const bpm = Number((await text('.dial-v')).replace(/\D/g, ''));
+  expect(bpm >= 128, `テンポが上がらない（${bpm}）`);
+  await page.keyboard.press(']');
+  expect(/±15/.test(await text('.sing-foot')), `きびしさが変わらない：${await text('.sing-foot')}`);
+  await page.click('.demo-btn');
+  expect(/次の回から/.test(await text('.sing-foot')), '歌い始めてからのお手本は、次の回からと出ない');
+  const box = await page.evaluate(() => [document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth]);
+  expect(box[0] <= 0 && box[1] <= 0, `画面からはみ出す ${box}`);
+  // 速くしたあとの、上のド（4 つめ）でも合う
+  expect(await waitFor(async () => (await text('.sing-note')) !== 'ド', 6000), '次の音へ進まない');
+  expect(await waitFor(green, 12000), 'テンポを変えたあと、ドの帯と声が合わない');
+  expect(await waitFor(async () => /点/.test((await text('.result-hero h2')) || ''), 25000), '結果が出ない');
+  const total = parseFloat(await text('.result-hero h2'));
+  expect(total > 25 && total < 70, `点数 ${total}`);
+  await sleep(400);
+  const db = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+  expect(db.mode.sing.bpm === bpm && db.mode.sing.strict === 'strict' && db.mode.sing.guide !== 'none', `変えた設定が次の回に残らない ${JSON.stringify(db.mode.sing)}`);
+});
+
 // ------------------------------------------------------------
 await browser.close();
 await server.close();

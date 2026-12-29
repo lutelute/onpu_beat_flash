@@ -171,12 +171,12 @@ export function mountTuner(root, { life }) {
   root.replaceChildren(
     h('p', { class: 'lead' }, '弾くか歌うと、いちばん近い音と、そこからのずれを出します。弦楽器を選ぶと開放弦に合わせられます。'),
     micCard,
-    controls,
-    panel,
-    stringRow,
-    droneSay,
-    h('section', { class: 'card tn-trace-card' }, h('h2', {}, '高さの動き', h('small', {}, '直前 6 秒。緑の帯が ±3 セント')), canvas, vibEl),
-    harmCard,
+    // 横長の画面では、左に針・弦、右に高さの動きと倍音
+    h('div', { class: 'cols' },
+      h('div', { class: 'col' }, controls, panel, stringRow, droneSay),
+      h('div', { class: 'col' },
+        h('section', { class: 'card tn-trace-card' }, h('h2', {}, '高さの動き', h('small', {}, '直前 6 秒。緑の帯が ±3 セント')), canvas, vibEl),
+        harmCard)),
     diag,
     status,
   );

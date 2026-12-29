@@ -58,6 +58,12 @@ export const reading = {
     { key: 'weak', type: 'toggle', label: '苦手な音を多めに出す' },
   ],
 
+  // 遊びながら変えられる段（やさしい順）
+  live: [
+    { key: 'range', label: '音の範囲', options: RANGE_ORDER.map((id) => ({ id, label: RANGES[id].short })) },
+    { key: 'accidentals', label: '♯・♭', options: [{ id: 'none', label: 'なし' }, { id: 'sharp', label: '♯' }, { id: 'flat', label: '♭' }, { id: 'both', label: '♯と♭' }] },
+  ],
+
   pool(s) {
     const accs = ACCS[s.accidentals] || [0];
     return s.clefs.flatMap((clef) =>

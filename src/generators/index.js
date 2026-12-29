@@ -16,6 +16,7 @@
 //   answerPad(s) → PadSpec       答えの入れ方 name7 / piano / chroma / choices（ui/pads.js）
 //   answerLabel(id, s, naming)   答えの id を表示用の文字に
 //   keyLabel(key, s, naming)     成績表で key を表示用の文字に
+//   live → [{ key, label, options }]  遊びながら変えられる項目（1 つめが、そのゲームの難しさ）。options はやさしい順（core/ladder.js）
 //   summary(s) → string          いまの設定のひとこと（ホームの札に出す）
 //   signature(s) → string        記録を分ける鍵（設定が違う記録をまぜない）
 // }

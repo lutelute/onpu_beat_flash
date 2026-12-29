@@ -1,6 +1,7 @@
 // ブラウザで全部のゲームを通しで動かす確認（本番と同じビルドを使う）
 //   npm run e2e            画面を出さずに走らせる
 //   HEADFUL=1 npm run e2e  画面を出して走らせる
+//   E2E_ONLY=オトバトル     名前にその文字が入る場面だけ
 //   E2E_PART=2/3           場面を 3 つに分けた 2 つめだけ（どの場面も、前の場面に頼らないこと）
 // 手元の Google Chrome を使う（CHROME=/path/to/chrome で変えられる）
 import { build, preview } from 'vite';
@@ -98,6 +99,7 @@ async function waitFor(fn, ms = 15000, step = 50) {
 const [part, parts] = (process.env.E2E_PART || '1/1').split('/').map(Number);
 let nth = 0;
 async function scenario(name, fn, limit = 90) {
+  if (process.env.E2E_ONLY && !name.includes(process.env.E2E_ONLY)) return;
   if (nth++ % parts !== part - 1) return;
   const before = errors.length;
   const t = Date.now();
@@ -437,6 +439,181 @@ await scenario('リズム練習：お手本なしに切り替えるとすぐ自�
   await sleep(400);
   const db = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
   expect(db.mode.tap.bpm === bpm + 4 && db.mode.tap.listen === false, '次の回に、テンポとお手本なしが残らない');
+});
+
+// ---------------- 遊びながら変える・画面いっぱい ----------------
+const tool = (id, n = 0) => page.$$eval(`.runbar [data-tool="${id}"]`, (es, k) => { const e = es[0]; (e.matches('button') ? e : e.querySelectorAll('.dial-btn')[k]).click(); }, n);
+const toolText = (id) => text(`.runbar [data-tool="${id}"] b`);
+const saved = async () => { await sleep(300); return page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY); };
+const DOWN = 0;
+const UP = 1;
+
+await scenario('遊びながら変える（譜読み即答）：範囲と ♯♭ を変えるとその問題から変わり、設定に残る。記録はやさしいほうに入る', async () => {
+  await open('#/game/quick', base({
+    gen: { reading: { clefs: ['tenor'], range: 'staff', accidentals: 'none', answer: 'name', weak: false } },
+    mode: { quick: { length: 'count20', feedback: 'study' } },
+  }));
+  await start();
+  await waitFor(async () => (await count('.pad button')) === 7);
+  await page.keyboard.press('c');
+  expect(await waitFor(async () => (await count('.controls .btn')) > 0), '「止まる」なのに答え合わせが出ない');
+  await tool('feedback');
+  await page.keyboard.press('Enter');
+  await tool('range', UP);
+  await tool('accidentals', UP);
+  await waitFor(async () => (await count('.pad button')) === 12, 3000);
+  expect((await count('.pad button')) === 12, `♯ を出すようにしても、答えのボタンが 12 音にならない（${await count('.pad button')}）`);
+  for (let i = 0; i < 40 && !(await page.$('.result')); i++) {
+    await page.keyboard.press('cdefgab'[i % 7]);
+    await sleep(60);
+    await waitFor(async () => !!(await page.$('.result')) || !(await page.$('.pad.disabled')), 3000, 20);
+  }
+  expect(await waitFor(async () => !!(await page.$('.result'))), '「すぐ次へ」にしたのに終わらない');
+  const line = await text('.result');
+  expect(line.includes('音の範囲 五線の中〜'), `結果に、変えた範囲が出ない：${line.slice(0, 160)}`);
+  const buttons = await page.$$eval('main .btn, main .linkbtn', (es) => es.map((e) => e.textContent));
+  expect(!buttons.some((t) => t.includes('同じ問題で再挑戦') || t.includes('この問題を共有')), '途中で変えた回なのに、同じ問題の再挑戦・共有が出る');
+  const db = await saved();
+  expect(db.gen.reading.range !== 'staff' && db.gen.reading.accidentals !== 'none' && db.mode.quick.feedback === 'fast', `変えた設定が残らない ${JSON.stringify([db.gen.reading, db.mode.quick])}`);
+  const keys = Object.keys(db.records);
+  expect(keys.length === 1 && keys[0].includes('staff') && keys[0].includes('none'), `記録が、やさしいほうの設定に入らない ${keys}`);
+});
+
+await scenario('遊びながら変える（聞き取り）：難しさを上げると、答えのボタンがその場で増える。休憩中は変わらない', async () => {
+  const sel = '.pad button';
+  for (const [id, before] of [['pitch', 7], ['interval', 0], ['chord', 2]]) {
+    await open(`#/game/${id}`, base({ mode: { [id]: { length: 'count10', feedback: 'fast' } } }));
+    await start();
+    expect(await waitFor(async () => (await count(sel)) > 0), `${id}：答えのボタンが出ない`);
+    const n = await count(sel);
+    expect(!before || n === before, `${id}：はじめのボタンの数 ${n}`);
+    await page.keyboard.press(']');
+    const more = await count(sel);
+    expect(more > n, `${id}：難しさを上げてもボタンが増えない ${n}→${more}`);
+    await page.keyboard.press('[');
+    expect((await count(sel)) === n, `${id}：難しさを下げてもボタンが戻らない`);
+    await page.evaluate(() => [...document.querySelectorAll('.runbar .btn')].find((b) => b.textContent.includes('休憩')).click());
+    await page.keyboard.press(']');
+    expect((await count(sel)) === n, `${id}：休憩中に難しさが変わる`);
+  }
+});
+
+await scenario('遊びながら変える（譜読みリズム）：テンポと難しさを変えると、先の音符から変わり、最後まで遊べる', async () => {
+  await open('#/game/rhythm', base({
+    gen: { reading: { clefs: ['tenor'], range: 'staff', accidentals: 'none', weak: false } },
+    mode: { rhythm: { bpm: 100, density: 'every2', count: 'n16' } },
+  }));
+  await start();
+  await waitFor(async () => !!(await page.$('.runbar [data-tool="density"]')));
+  const was = await toolText('density');
+  await tool('density', UP);
+  await tool('density', UP);
+  expect((await toolText('density')) !== was, '難しさの名前が変わらない');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowUp');
+  const bpm = Number((await text('.dial-v')).replace(/\D/g, ''));
+  expect(bpm > 130, `テンポが上がらない（${bpm}）`);
+  const done = await waitFor(async () => {
+    await page.keyboard.press('c');
+    return !!(await page.$('.result'));
+  }, 40000, 160);
+  expect(done, '終わらない');
+  const db = await saved();
+  expect(db.mode.rhythm.bpm === bpm && db.mode.rhythm.density !== 'every2', '変えたテンポ・難しさが次の回に残らない');
+  expect(!(await page.$$eval('main .btn', (es) => es.some((e) => e.textContent.includes('同じ問題で再挑戦')))), '途中で変えた回なのに、同じ問題の再挑戦が出る');
+});
+
+await scenario('遊びながら変える（譜読みフラッシュ）：見ているあいだに音の数と速さを変えると、出し直しになる', async () => {
+  await open('#/game/flash', base({ mode: { flash: { style: 'free', count: 5, ms: 1000 } } }));
+  await start();
+  await waitFor(async () => (await count('.slots > *')) > 0);
+  const n = await count('.slots > *');
+  await page.keyboard.press(']');
+  expect(await waitFor(async () => (await count('.slots > *')) > n, 3000), `音の数が増えない（${n}→${await count('.slots > *')}）`);
+  const speed = await text('.runbar [data-tool="ms"] .dial-v, .runbar .dial-v');
+  await page.keyboard.press('ArrowUp');
+  expect((await text('.runbar .dial-v')) !== speed, '速さが変わらない');
+  expect(await waitFor(async () => !(await page.$('.below.waiting')), 25000), '出し直したあと、答える番にならない');
+  const db = await saved();
+  expect(db.mode.flash.count > 5 && db.mode.flash.ms !== 1000, `変えた設定が残らない ${JSON.stringify(db.mode.flash)}`);
+});
+
+await scenario('遊びながら変える（オトバトル）：難しさがその場で敵の速さに効き、一時停止の札でも変えられる', async () => {
+  await open('#/game/battle', base({
+    gen: { reading: { clefs: ['tenor'], range: 'staff', accidentals: 'none', answer: 'name', weak: false } },
+    mode: { battle: { length: 's3', speed: 'slow', pad: 'name', hint: false, pitch: false } },
+  }));
+  await start();
+  expect(await waitFor(async () => page.evaluate(() => window.__battle?.b.s.enemies.length > 0), 8000), '敵が出ない');
+  const fall = () => page.evaluate(() => window.__battle.b.params().fall);
+  const slow = await fall();
+  await page.keyboard.press(']');
+  await page.keyboard.press(']');
+  const fast = await fall();
+  expect(fast < slow * 0.5, `難しさを 2 段上げても、敵が速くならない ${slow}→${fast}`);
+  await page.keyboard.press('Escape');
+  expect(await waitFor(async () => !(await page.$eval('.battle-pause', (e) => e.hidden))), '一時停止にならない');
+  await page.$$eval('.battle-pause [data-tool="speed"] .dial-btn', (es) => es[0].click());
+  expect((await fall()) > fast, '一時停止の札で難しさを下げられない');
+  expect((await text('.battle-pause [data-tool="speed"] b')) === (await toolText('speed')), '札と帯の表示がずれる');
+  await page.evaluate(() => [...document.querySelectorAll('.battle-pause .btn')].find((b) => b.textContent.includes('やめる')).click());
+  await waitFor(async () => !!(await page.$('.result')));
+  expect((await saved()).mode.battle.speed === 'normal', '変えた難しさが次の回に残らない');
+});
+
+const SIZES = [['iPad 横', 1180, 750, 45], ['PC', 1440, 820, 45], ['iPad 縦', 820, 1106, 45], ['スマホ横', 844, 390, 34], ['スマホ縦', 390, 760, 30]];
+for (const games of [['flash', 'quick', 'rhythm', 'battle'], ['tap', 'pitch', 'interval', 'chord']]) {
+  await scenario(`どの画面の形でも、遊ぶところが広く、送らずに全部見える（${games.join('・')}）`, async () => {
+    try {
+      const bad = [];
+      for (const id of games) {
+        for (const [name, width, height, least] of SIZES) {
+          await page.setViewport({ width, height, deviceScaleFactor: 1 });
+          await open(`#/game/${id}`, base());
+          await start();
+          await waitFor(async () => !!(await page.$('body[data-phase="run"] .run-tools')), 5000);
+          await sleep(120);
+          const m = await page.evaluate(() => {
+            const box = (e) => e.getBoundingClientRect();
+            const st = box(document.querySelector('main > .stage-wrap') ?? document.querySelector('main > .stage'));
+            const seen = [...document.querySelectorAll('.runbar button, .pad button, .beat-grid button')].filter((e) => e.offsetParent && box(e).width);
+            return {
+              tall: document.documentElement.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - innerWidth,
+              use: Math.round((100 * st.width * st.height) / innerWidth / innerHeight),
+              out: seen.filter((e) => box(e).right > innerWidth + 1 || box(e).bottom > innerHeight + 1 || box(e).left < -1).length,
+              cut: [...document.querySelectorAll('.run-tools :is(b, small, .dial-v)')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).length,
+            };
+          });
+          if (m.tall > 0 || m.wide > 0 || m.out || m.cut || m.use < least) bad.push(`${id} ${name} ${JSON.stringify(m)}`);
+        }
+      }
+      expect(!bad.length, bad.join('\n'));
+    } finally {
+      await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+    }
+  });
+}
+
+await scenario('横長の画面では、始める前と結果が 2 列になる。縦の画面では 1 列', async () => {
+  const cols = (sel) => page.$$eval(sel, (es) => new Set(es.map((e) => Math.round(e.getBoundingClientRect().left))).size);
+  try {
+    for (const [width, height, want] of [[1180, 750, 2], [844, 390, 2], [820, 1106, 1]]) {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await open('#/game/quick', base({ mode: { quick: { length: 'count20', feedback: 'fast' } } }));
+      const at = `${width}×${height}`;
+      expect((await cols('.cols > .col')) === want, `${at}：始める前の画面が ${want} 列でない`);
+      await start();
+      await waitFor(async () => !!(await page.$('.pad button')));
+      await page.keyboard.press('c');
+      await sleep(250);
+      await page.keyboard.press('Escape');
+      expect(await waitFor(async () => !!(await page.$('.result-details'))), '結果が出ない');
+      expect((await cols('main > .result, main > .result-details')) === want, `${at}：結果の画面が ${want} 列でない`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${at}：横にはみ出す`);
+      expect((await page.$$eval('.tile', (es) => es.filter((e) => [...e.children].some((c) => c.getBoundingClientRect().width > e.getBoundingClientRect().width || c.scrollWidth > c.clientWidth + 1)).length)) === 0, `${at}：数字が札からはみ出す`);
+    }
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
 });
 
 await scenario('フラッシュ：もう一度見ても答えが残り、答えを見るで答え合わせ', async () => {
@@ -1028,7 +1205,7 @@ await scenario('オトバトル（iPad）：戦場が画面いっぱいに広が
   }
 });
 
-await scenario('横向きのスマホ：どのゲームも、五線の右に答えがあり、1 画面に収まる', async () => {
+await scenario('横向きのスマホ：五線の右に答えがあり（横に流れる 2 つは、譜面が横幅いっぱいで答えは下）、1 画面に収まる', async () => {
   await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 1 });
   try {
     for (const [hash, answer] of [['quick', '.pad'], ['flash', '.pad'], ['rhythm', '.pad'], ['tap', '.beat-live'], ['interval', '.pad'], ['chord', '.pad']]) {
@@ -1038,9 +1215,11 @@ await scenario('横向きのスマホ：どのゲームも、五線の右に答�
       const m = await page.evaluate((sel) => {
         const s = document.querySelector('.stage').getBoundingClientRect();
         const p = document.querySelector(`main ${sel}`).getBoundingClientRect();
-        return { stageRight: s.right, left: p.left, right: p.right, bottom: p.bottom, w: innerWidth, h: innerHeight };
+        return { stageRight: s.right, stageWide: s.width / innerWidth, stageBottom: s.bottom, top: p.top, left: p.left, right: p.right, bottom: p.bottom, w: innerWidth, h: innerHeight };
       }, answer);
-      expect(m.left >= m.stageRight - 1 && m.right <= m.w + 1, `${hash}：答えが五線の右にない ${JSON.stringify(m)}`);
+      if (hash === 'rhythm' || hash === 'tap') expect(m.stageWide > 0.9 && m.top >= m.stageBottom - 1, `${hash}：譜面が横幅いっぱいで、答えがその下、になっていない ${JSON.stringify(m)}`);
+      else expect(m.left >= m.stageRight - 1, `${hash}：答えが五線の右にない ${JSON.stringify(m)}`);
+      expect(m.right <= m.w + 1, `${hash}：答えが画面の右にはみ出す ${JSON.stringify(m)}`);
       expect(m.bottom <= m.h + 1, `${hash}：答えが画面の下にはみ出す ${JSON.stringify(m)}`);
     }
   } finally {

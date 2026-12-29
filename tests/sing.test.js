@@ -174,3 +174,17 @@ test('マイクと同じ手順で、本物に近い音（倍音・ビブラー�
   assert.ok(Math.abs(r.bias - 6) < 3, `くせ ${r.bias}`);
   assert.ok(r.total > 93, `点数 ${r.total}`);
 });
+
+test('きびしさを途中で変えたら、そこまでに歌ったぶんも、選んだきびしさで採点し直す', () => {
+  const mel = makeMelody({ id: 'twinkle', bpm: 60 });
+  const sc = makeSingScorer({ notes: mel.notes, tonic: mel.tonic, tol: STRICTNESS.normal.tol });
+  const end = mel.notes.at(-1);
+  for (let t = 0; t < end.t + end.d; t += 0.02) {
+    const n = mel.notes.find((x) => t >= x.t && t < x.t + x.d);
+    sc.feed(t, n ? n.midi + 0.35 : null); // ずっと 35 セント高い
+  }
+  const [easy, mid, hard] = [50, 30, 15].map((tol) => sc.result(tol));
+  assert.ok(easy.total > mid.total && mid.total > hard.total, `${easy.total} ${mid.total} ${hard.total}`);
+  assert.deepEqual(sc.result(30), mid); // 何度読んでも同じ（読むだけで、たまりは変わらない）
+  assert.deepEqual(sc.result(), mid); // 渡さなければ、始めたときのきびしさ
+});

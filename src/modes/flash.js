@@ -1,4 +1,5 @@
 // フラッシュ（フラッシュ暗算の形）：音符が次々に光り、消えたあと出た順に答える
+// 自由練習では、速さ・音の数・音の範囲・音のあり・なしを、遊びながら変えられる（ui/runTools.js）。検定は決まった速さで受ける
 import { h, typingInField } from '../ui/dom.js';
 import { makePad } from '../ui/pads.js';
 import { onMidiNote } from '../ui/midi.js';
@@ -6,7 +7,8 @@ import { makeRng, newSeed } from '../core/rng.js';
 import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
 import { playEvents, stopAll, sfx } from '../render/audio.js';
 import { staffSVG, COLOR } from '../render/staff.js';
-import { promptSVG, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
+import { runTools } from '../ui/runTools.js';
+import { liveSteps, promptSVG, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
 import { icon } from '../ui/icons.js';
 import { reviewMisses } from './quiz.js';
 import { sequenceOrder, sequencePlayer } from '../core/sequenceReview.js';
@@ -32,6 +34,9 @@ export const LADDER = [
 ];
 
 const sec = (ms) => `${(ms / 1000).toFixed(2)}秒`;
+// 自由練習の速さのダイヤルの目盛り（右へ回すほど速い）と、音の数の段
+const SPEEDS = [3000, 2500, 2000, 1500, 1200, 1000, 900, 800, 700, 600, 500, 450, 400, 350, 300, 250, 200, 150];
+const COUNTS = Array.from({ length: 19 }, (_, i) => ({ id: i + 2, label: `${i + 2}音` }));
 
 const modeFields = () => [
   {
@@ -97,10 +102,11 @@ export function mountFlash(root, { game, gen, life, query }) {
         const b = getRecord(kenteiKey(gen, gs, ms));
         return ms.style === 'kentei' ? `この設定での最高: ${b == null ? 'まだ合格なし' : LADDER[b].name}${ms.flashSound ? '（音つき）' : ''}` : '';
       },
-      onStart: () => (ms.style === 'kentei' ? runLevel(Number(ms.startLevel), takeSeed()) : run({ n: ms.count, ms: ms.ms }, takeSeed())),
+      onStart: () => (ms.style === 'kentei' ? runLevel(Number(ms.startLevel), takeSeed()) : runFree(takeSeed())),
     });
   }
 
+  const runFree = (seed = newSeed()) => run({ n: ms.count, ms: ms.ms }, seed);
   const runLevel = (level, seed = newSeed(), weights) => run({ n: LADDER[level].n, ms: LADDER[level].ms, level }, seed, weights);
 
   // ---------------- 光らせる → 答える ----------------
@@ -109,6 +115,7 @@ export function mountFlash(root, { game, gen, life, query }) {
     const L = life.child();
     phase('run');
     const g = globalSettings();
+    const from = gs;
     const rng = makeRng(seed);
     const qs = [];
     let prev = null;
@@ -137,7 +144,7 @@ export function mountFlash(root, { game, gen, life, query }) {
         clef: q.prompt.clef, frame: q.prompt.frame, width: 150, items: i < upto ? [item(q, i)] : [],
       })}</div>`).join('')}</div>`;
     };
-    const gap = Math.round(Math.min(300, Math.max(70, cfg.ms * 0.25)));
+    const gap = () => Math.round(Math.min(300, Math.max(70, cfg.ms * 0.25)));
 
     const title = cfg.level != null ? `${LADDER[cfg.level].name}　${cfg.n}音` : `${cfg.n}音`;
     const stage = h('div', { class: `stage staff flash${stay ? ' stay' : ''}` });
@@ -148,8 +155,35 @@ export function mountFlash(root, { game, gen, life, query }) {
     // いま何をする時間か（準備・見て覚える・答える）。待っているのか止まっているのか分からなくならないように
     const state = h('span', { class: 'flash-state', 'aria-live': 'polite' }, '準備');
     const hint = h('div', { class: 'hint' });
+    // 速さと音は、いま光らせている途中からでも変わる。音の数と範囲は、まだ答えていなければ新しい問題で出し直す
+    const again = () => {
+      if (given.length) {
+        if (gs !== from) cfg = { ...cfg, stale: true }; // 範囲を変えたので、同じ問題はもう出せない
+        hint.textContent = '次の回から変わります';
+        return;
+      }
+      L.end();
+      stopAll();
+      runFree();
+    };
+    const saveMode = (p) => saveSettings('mode', game.id, (ms = { ...ms, ...p }));
+    const tools = cfg.level == null && runTools({ L, items: [
+      { id: 'flashSound', type: 'switch', label: '音', get: () => ms.flashSound, set: (flashSound) => saveMode({ flashSound }) },
+      { id: 'ms', type: 'dial', label: '速さ', value: cfg.ms, values: SPEEDS, format: (v) => `1音 ${sec(v)}`, onChange: (v) => {
+        saveMode({ ms: v });
+        cfg = { ...cfg, ms: v };
+      } },
+      { id: 'count', type: 'step', label: '音の数', main: true, options: COUNTS, get: () => ms.count, set: (count) => {
+        saveMode({ count });
+        again();
+      } },
+      ...liveSteps(gen, { keys: ['range'], get: () => gs, set: (p) => {
+        saveSettings('gen', gen.id, (gs = { ...gs, ...p }));
+        again();
+      } }),
+    ] });
     root.replaceChildren(
-      h('div', { class: 'runbar' }, h('div', { class: 'progress' }, title, state), h('button', { class: 'btn ghost small', onclick: () => { L.end(); stopAll(); setup(); } }, 'やめる', h('kbd', {}, 'Esc'))),
+      h('div', { class: 'runbar' }, h('div', { class: 'progress' }, title, state), tools && tools.el, h('button', { class: 'btn ghost small', onclick: () => { L.end(); stopAll(); setup(); } }, 'やめる', h('kbd', {}, 'Esc'))),
       h('div', { class: 'stage-wrap' }, stage, overlay),
       dots, slots, below,
     );
@@ -262,7 +296,7 @@ export function mountFlash(root, { game, gen, life, query }) {
         }
         if (!(await L.sleep(cfg.ms))) return;
         if (!stay) stage.innerHTML = blanks[i];
-        if (!(await L.sleep(stay ? 0 : gap))) return;
+        if (!(await L.sleep(stay ? 0 : gap()))) return;
       }
       // 答える
       showing = false;
@@ -384,14 +418,14 @@ export function mountFlash(root, { game, gen, life, query }) {
           ? (replays ? `もう一度見て全問正解。次は見直さずに` : `次は少し速くしてみましょう（1音${sec(faster)}）`)
           : gaveUp ? '答えを見ました。下で出た順を確かめられます' : 'まちがえた音は下で確かめられます',
         tiles: tl, body, review,
-        primary: ['もう一度', () => run(cfg, newSeed())],
+        primary: ['もう一度', () => runFree()],
         secondary: [
           all
-            ? [`少し速く（${sec(faster)}）`, () => { ms = { ...ms, ms: faster }; saveSettings('mode', game.id, ms); run({ ...cfg, ms: faster }, newSeed()); }]
-            : ['同じ問題で再挑戦', () => run(cfg, seed, weights)],
+            ? [`少し速く（${sec(faster)}）`, () => { saveSettings('mode', game.id, (ms = { ...ms, ms: faster })); runFree(); }]
+            : cfg.stale ? null : ['同じ問題で再挑戦', () => run(cfg, seed, weights)],
           ['設定を変える', setup],
         ],
-        foot: [shareButton(game, gs, { ...ms, style: 'free', count: cfg.n, ms: cfg.ms }, seed)],
+        foot: [shareButton(game, gs, { ...ms, style: 'free', count: cfg.n, ms: cfg.ms }, cfg.stale ? null : seed)],
       });
     }
   }

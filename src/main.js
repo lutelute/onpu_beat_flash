@@ -25,7 +25,7 @@ import { OFFLINE_PAGE, currentHash, replaceUrl, takeSaving, watchPlace } from '.
 import { setVolume, stopAll, ensureAudio, audioRunning } from './render/audio.js';
 import { makeMicBadge } from './ui/micBadge.js';
 import { applyTheme } from './ui/theme.js';
-import { enableMidi, refreshMidi } from './ui/midi.js';
+import { enableMidi, midiStatus, onMidiStatus, refreshMidi } from './ui/midi.js';
 import { markArrived, stripMidiFlag } from './ui/midiApp.js';
 import { rememberGame } from './screens/home.js';
 import { enableMic } from './ui/mic.js';
@@ -75,6 +75,8 @@ setVolume(g.volume);
 applyTheme(g.theme);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(globalSettings().theme));
 if (g.midi) enableMidi(true);
+// MIDI 鍵盤で弾くときは、画面の鍵盤を細くして五線や戦場にゆずる（細くても押せる。style.css）
+onMidiStatus(() => main.classList.toggle('midi-play', midiStatus().state === 'on'));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshMidi(); });
 window.addEventListener('focus', refreshMidi);
 if (g.mic) enableMic(true);

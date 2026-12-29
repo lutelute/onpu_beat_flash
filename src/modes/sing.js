@@ -1,5 +1,6 @@
 // なぞって採点：右から流れてくる音の帯を、歌うか弾いてなぞる。マイクの高さを 20 ms ごとに採点する（core/singScore.js）
 // 流れ：（お手本）→ 1 小節数える → 旋律。どのオクターブで歌っても弾いても同じ点になる
+// お手本・テンポ・きびしさは、歌いながら変えられる（ui/runTools.js）。流れは拍で持ち、core/tempoMap.js で秒に直す
 import { h } from '../ui/dom.js';
 import { getSettings, saveSettings, globalSettings, setGlobal, getRecord, offerRecord } from '../core/store.js';
 import { addExp, note } from '../core/progress.js';
@@ -11,6 +12,9 @@ import { TEMPERAMENTS } from '../core/intonation.js';
 import { freqToMidi, MIC_INSTRUMENTS } from '../core/pitch.js';
 import { chromaName, midiSci } from '../core/music.js';
 import { newSeed } from '../core/rng.js';
+import { makeTempo } from '../core/tempoMap.js';
+import { runTools } from '../ui/runTools.js';
+import { tempoText } from '../ui/tempoDial.js';
 import { drawLane, laneColors, laneRange } from '../render/singLane.js';
 import { setupScreen, phase, resultScreen, shareButton } from './common.js';
 import { readShared } from './share.js';
@@ -25,9 +29,12 @@ const GUIDE = {
 // 弾く人は聞こえた拍に合わせるので、帯もその分だけ遅らせて描き、マイクの時刻からもその分を引く。
 // マイクはさらに、音が届くまで（約 10 ms）と、高さを当てる窓（43 ms）の半分だけ遅れる
 const MIC_LAG = 0.03;
+const AHEAD = 0.18; // 音はこの秒数だけ先まで予約する。変えたことは、予約した音のすぐあとから効く
+const BPM = { min: 40, max: 140, step: 4 };
+const STRICT_STEPS = [['easy', 'やさしい'], ['normal', 'ふつう'], ['strict', 'きびしい']].map(([id, label]) => ({ id, label }));
 
 const modeFields = () => [
-  { key: 'bpm', type: 'slider', label: 'テンポ', min: 40, max: 140, step: 4, format: (v) => `♩ = ${v}` },
+  { key: 'bpm', type: 'slider', label: 'テンポ', ...BPM, format: (v) => `♩ = ${v}` },
   {
     key: 'strict', type: 'segmented', label: 'きびしさ',
     options: Object.entries(STRICTNESS).map(([id, s]) => ({ id, label: s.label })),
@@ -88,7 +95,7 @@ export function mountSing(root, { game, gen, life, query }) {
       },
       onStart: () => run(takeSeed()),
     });
-    root.insertBefore(micCard(L), root.children[1]);
+    root.querySelector('.cols > .col:last-child').prepend(micCard(L));
   }
 
   /** マイクの札：オンにする・楽器を選ぶ（楽器で、旋律を置く高さと、聞く音域が変わる） */
@@ -141,31 +148,68 @@ export function mountSing(root, { game, gen, life, query }) {
     const clock = sound ? audioNow : () => performance.now() / 1000;
     const inst = globalSettings().micInstrument;
     const mel = makeMelody({ id: gs.song, key: gs.key, bpm: ms.bpm, inst, seed });
-    const tol = STRICTNESS[ms.strict].tol;
-    const scorer = makeSingScorer({ notes: mel.notes, tol, temper: gs.temper, tonic: mel.tonic });
+    const tol = () => STRICTNESS[ms.strict].tol;
+    const scorer = makeSingScorer({ notes: mel.notes, tol: tol(), temper: gs.temper, tonic: mel.tonic });
     const label = namer(gs.key, globalSettings().naming);
     const range = laneRange(mel.notes);
-    const beat = mel.beat;
-    const guide = ms.guide === 'with' && !globalSettings().micPhones ? 'start' : ms.guide;
-    const events = mel.notes.map((n) => ({ midi: [n.midi], t: n.t, d: n.d * 0.95 }));
+    const phones = globalSettings().micPhones; // いっしょに鳴らせるのは、イヤホンのときだけ
+    const guide = ms.guide === 'with' && !phones ? 'start' : ms.guide;
 
-    // 時刻の割り振り（clock の秒）
-    const t0 = clock() + 0.5;
-    let countAt = t0;
-    if (guide === 'first') {
-      playEventsAt(events, t0, 0.7);
-      countAt = t0 + mel.length + beat;
-    } else if (guide === 'start') {
-      playEventsAt([{ midi: [mel.notes[0].midi], t: 0, d: beat * 2 }], t0, 0.75);
-      countAt = t0 + beat * 2.5;
-    }
-    const songAt = countAt + 4 * beat;
-    const endAt = songAt + mel.length + 0.4;
+    // 流れ（拍）：お手本 → 4 拍数える（countB から）→ 旋律（songB から endB まで）
+    const tempo = makeTempo(ms.bpm, clock() + 0.5);
+    const countB = guide === 'first' ? mel.beats + 1 : guide === 'start' ? 2.5 : 0;
+    const songB = countB + 4;
+    const endB = songB + mel.beats;
+    const line = mel.notes.map((n) => ({ midi: n.midi, b: n.t / mel.beat, beats: n.beats })); // 旋律を拍で
+    const cues = []; // 鳴らすもの { b, play(時刻) }。予約した時刻に、そのときの設定で鳴らすか決める
+    const say = (from, n, vel) => (at) => playEventsAt([{ midi: [n.midi], t: 0, d: (tempo.time(from + n.b + n.beats) - at) * 0.95 }], at, vel);
+    if (guide === 'first') for (const n of line) cues.push({ b: n.b, play: say(0, n, 0.7) });
+    if (guide === 'start') cues.push({ b: 0, play: say(0, { ...line[0], b: 0, beats: 2 }, 0.75) });
     const clicks = [];
-    for (let i = 0; i < 4; i++) clicks.push(countAt + i * beat);
-    if (ms.metronome) for (let b = 0; b < mel.beats; b++) clicks.push(songAt + b * beat);
-    clicks.forEach((t, i) => clickAt(t, i < 4 ? i === 0 : (Math.round((t - songAt) / beat) % 4) === 0));
-    if (guide === 'with') playEventsAt(events, songAt, 0.6);
+    const click = (accent) => (at) => {
+      clicks.push(at);
+      clickAt(at, accent);
+    };
+    for (let i = 0; i < 4; i++) cues.push({ b: countB + i, play: click(i === 0) });
+    for (let i = 0; i < mel.beats; i++) cues.push({ b: songB + i, play: (at) => ms.metronome && click(i % 4 === 0)(at) });
+    for (const n of line) cues.push({ b: songB + n.b, play: (at) => ms.guide === 'with' && phones && say(songB, n, 0.6)(at) });
+    cues.sort((a, b) => a.b - b.b);
+    let nextCue = 0;
+    let songAt = tempo.time(songB); // 旋律の始まる時刻（帯と採点は、ここからの秒で数える）
+    const used = { lo: Infinity, hi: 0 }; // 歌ったテンポ
+    const length = () => tempo.time(endB) - songAt;
+
+    // 歌いながら変えるもの。旋律がまだ始まっていなければ、お手本は選び直してはじめから
+    const saveMode = (p) => saveSettings('mode', game.id, (ms = { ...ms, ...p }));
+    let guideOn = ms.guide === 'none' ? (phones ? 'with' : 'start') : ms.guide; // 「あり」に戻したときのお手本
+    const tools = runTools({ L, items: [
+      { id: 'guide', type: 'switch', label: 'お手本', get: () => ms.guide !== 'none', set: (on) => {
+        if (!on) guideOn = ms.guide;
+        saveMode({ guide: on ? guideOn : 'none' });
+        if (clock() < songAt - 0.3) {
+          L.end();
+          stopAll();
+          run(seed);
+        } else if (!(phones && guideOn === 'with')) foot.textContent = '次の回から変わります';
+      } },
+      { id: 'bpm', type: 'dial', value: ms.bpm, ...BPM, onChange: (bpm) => {
+        saveMode({ bpm });
+        tempo.set(bpm, clock() + AHEAD);
+        const at = tempo.time(songB);
+        for (const p of trail) p.t += songAt - at; // 数えのあいだに変えたら、旋律の始まりごと動く
+        songAt = at;
+        scorer.items.forEach((n, i) => {
+          n.t = tempo.time(songB + line[i].b) - songAt;
+          n.d = tempo.time(songB + line[i].b + line[i].beats) - songAt - n.t;
+        });
+      } },
+      { id: 'strict', type: 'step', label: 'きびしさ', main: true, options: STRICT_STEPS, get: () => ms.strict, set: (strict) => {
+        saveMode({ strict });
+        foot.textContent = footText();
+      } },
+    ] });
+    const footText = () => `${melodyById(gs.song).label}・${keyById(gs.key).label}・${TEMPERAMENTS[gs.temper].label}・きびしさ ±${tol()} セント`;
+    const foot = h('p', { class: 'field-note center sing-foot' }, footText());
 
     // 画面
     const noteEl = h('span', { class: 'sing-note' }, '');
@@ -176,12 +220,11 @@ export function mountSing(root, { game, gen, life, query }) {
     const pbar = h('span');
     root.replaceChildren(
       h('div', { class: 'runbar' },
-        h('div', { class: 'sing-hud' }, noteEl, devEl),
+        h('div', { class: 'sing-hud' }, noteEl, devEl), tools.el,
         h('button', { class: 'btn ghost small', onclick: () => stop() }, 'やめる', h('kbd', {}, 'Esc'))),
       h('div', { class: 'pbar' }, pbar),
       h('div', { class: 'sing-stage', dataset: { tone: 'sing' } }, cv, overlay, rateEl),
-      h('p', { class: 'field-note center sing-foot' },
-        `${melodyById(gs.song).label}・${keyById(gs.key).label}・${TEMPERAMENTS[gs.temper].label}・きびしさ ±${tol} セント`),
+      foot,
     );
     L.on(window, 'keydown', (e) => {
       if (e.key === 'Escape') stop();
@@ -191,11 +234,10 @@ export function mountSing(root, { game, gen, life, query }) {
     const heardLag = outputDelay(); // 鳴らした拍が聞こえるまで
     const trail = [];
     let live = null; // { note, c, t }
-    let credit = 0;
-    let judged = 0;
+    const heard = []; // 数えた枚のずれ（いままでの音程の点を、いまのきびしさで出す）
     onMicFrame((f) => {
       const t = f.t - songAt - heardLag - MIC_LAG;
-      if (f.t < countAt - 0.2 || t > mel.length + 0.3) return;
+      if (f.t < tempo.time(countB) - 0.2 || t > length() + 0.3) return;
       // メトロノームの音（高い短い音）を拾った枚は数えない
       if (f.freq && f.freq > 1000 && clicks.some((c) => f.t >= c && f.t < c + 0.07)) return;
       const m = f.freq && !f.weak ? freqToMidi(f.freq) : null; // 下限より小さい枚は数えない（今までどおり）
@@ -204,15 +246,12 @@ export function mountSing(root, { game, gen, life, query }) {
       if (r) {
         live = { note: r.note, c: r.c, t };
         const into = t - r.note.t;
-        if (into >= Math.min(0.12, r.note.d / 4)) {
-          judged++;
-          credit += frameCredit(r.c, tol);
-        }
+        if (into >= Math.min(0.12, r.note.d / 4)) heard.push(r.c);
       }
     }, L);
 
     // 開発中だけ、自動テストから採点を覗けるようにする
-    if (import.meta.env?.DEV) window.__sing = { scorer, heardLag, songAt, clock };
+    if (import.meta.env?.DEV) window.__sing = { scorer, heardLag, get songAt() { return songAt; }, clock };
     let colors = laneColors(cv);
     let colorsAt = 0;
     let raf = 0;
@@ -220,18 +259,27 @@ export function mountSing(root, { game, gen, life, query }) {
     const draw = (ms0) => {
       if (!L.alive) return;
       raf = requestAnimationFrame(draw);
+      for (; nextCue < cues.length && tempo.time(cues[nextCue].b) < clock() + AHEAD; nextCue++) cues[nextCue].play(tempo.time(cues[nextCue].b));
       const now = clock() - heardLag; // いま聞こえている拍の時刻
+      const beatNow = tempo.beat(now);
       if (ms0 - colorsAt > 1000) {
         colors = laneColors(cv);
         colorsAt = ms0;
       }
       const t = now - songAt;
-      drawLane({ cv, notes: scorer.items, now: t, trail, tol, col: colors, label, tonic: mel.tonic, range });
-      pbar.style.width = `${Math.max(0, Math.min(100, (100 * t) / mel.length))}%`;
+      drawLane({ cv, notes: scorer.items, now: t, trail, tol: tol(), col: colors, label, tonic: mel.tonic, range });
+      pbar.style.width = `${Math.max(0, Math.min(100, (100 * t) / length()))}%`;
       // 数え・お手本
-      if (now < countAt) overlay.textContent = guide === 'first' ? 'お手本' : guide === 'start' ? 'はじめの音' : '';
-      else if (now < songAt) overlay.textContent = String(4 - Math.floor((now - countAt) / beat));
-      else overlay.textContent = '';
+      if (beatNow < countB) overlay.textContent = guide === 'first' ? 'お手本' : guide === 'start' ? 'はじめの音' : '';
+      else if (beatNow < songB) overlay.textContent = String(4 - Math.floor(beatNow - countB));
+      else {
+        overlay.textContent = '';
+        if (beatNow < endB) {
+          const bpm = tempo.bpmAt(beatNow);
+          used.lo = Math.min(used.lo, bpm);
+          used.hi = Math.max(used.hi, bpm);
+        }
+      }
       overlay.classList.toggle('show', !!overlay.textContent);
       // いまの音と、ずれ
       const cur = scorer.items.find((n) => t >= n.t && t < n.t + n.d) ?? scorer.items.find((n) => n.t > t);
@@ -241,13 +289,13 @@ export function mountSing(root, { game, gen, life, query }) {
         const c = Math.round(live.c);
         // 半音より大きくずれているときは、向きだけ（−392 のような数は読みにくい）
         devEl.textContent = Math.abs(c) > 100 ? (c > 0 ? '▲ 高すぎ' : '▼ 低すぎ') : `${c > 0 ? '+' : c < 0 ? '−' : '±'}${Math.abs(c)}`;
-        devEl.dataset.ok = Math.abs(live.c) <= tol ? 'ok' : Math.abs(live.c) <= tol * 2 ? 'near' : 'off';
+        devEl.dataset.ok = Math.abs(live.c) <= tol() ? 'ok' : Math.abs(live.c) <= tol() * 2 ? 'near' : 'off';
       } else {
         devEl.textContent = '';
         delete devEl.dataset.ok;
       }
-      rateEl.textContent = judged ? `音程 ${Math.round((100 * credit) / judged)}%` : '';
-      if (now >= endAt && !done) finish();
+      rateEl.textContent = heard.length ? `音程 ${Math.round((100 * heard.reduce((s, c) => s + frameCredit(c, tol()), 0)) / heard.length)}%` : '';
+      if (t >= length() + 0.4 && !done) finish();
     };
     raf = requestAnimationFrame(draw);
     L.signal.addEventListener('abort', () => cancelAnimationFrame(raf), { once: true });
@@ -262,14 +310,14 @@ export function mountSing(root, { game, gen, life, query }) {
     function finish() {
       done = true;
       L.end();
-      result(seed, scorer, trail, mel, label, range, tol);
+      result(seed, scorer, trail, { length: length(), tonic: mel.tonic, ...used }, label, range, tol());
     }
   }
 
   // ---------------- 結果 ----------------
   function result(seed, scorer, trail, mel, label, range, tol) {
     const L = life.child();
-    const r = scorer.result();
+    const r = scorer.result(tol);
     const key = recordKey(gen, gs, ms);
     // 何も聞こえなかったとき（マイクが外れていたなど）は記録しない
     const heard = r.notes.some((n) => n.near > 0);
@@ -305,7 +353,7 @@ export function mountSing(root, { game, gen, life, query }) {
       ],
       line: [
         ['くせ', r.bias == null ? '—' : `${r.bias > 0 ? '+' : r.bias < 0 ? '−' : '±'}${Math.abs(Math.round(r.bias))} セント`],
-        ['テンポ', `♩ = ${ms.bpm}`],
+        ['テンポ', tempoText(mel.lo, mel.hi)],
         ['きびしさ', `±${tol} セント`],
       ],
       body: [

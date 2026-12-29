@@ -14,21 +14,23 @@ const heartSVG = (on) =>
  * @param o.onQuit   「やめる」
  * @param o.onPick   (i) カードを選んだ
  * @param o.onFermata フェルマータのボタン
+ * @param o.tools     { bar, card } 遊びながら変える帯（ui/runTools.js）。上の帯の中と、一時停止の札の中に置く
  * @returns { bar, banner, pauseBox, cardBox, fermata, notice, update, show, say, setIdle, tick, setPaused, showCards, hideCards, setGauge }
  */
-export function makeBattleHud({ onPause, onResume, onQuit, onPick, onFermata }) {
+export function makeBattleHud({ onPause, onResume, onQuit, onPick, onFermata, tools }) {
   const hearts = h('div', { class: 'hearts', role: 'img' });
   const where = h('div', { class: 'progress' });
   const scoreEl = h('div', { class: 'scoreline' });
   const pauseBtn = h('button', { class: 'btn ghost small pausebtn', 'aria-label': '一時停止', title: '一時停止（Esc）', onclick: onPause },
     h('span', { class: 'ico', html: icon('pause') }), h('kbd', {}, 'Esc'));
-  const bar = h('div', { class: 'runbar battlebar' }, hearts, where, scoreEl, pauseBtn);
+  const bar = h('div', { class: 'runbar battlebar' }, hearts, where, tools?.bar, scoreEl, pauseBtn);
   const banner = h('div', { class: 'battle-banner', 'aria-live': 'polite' });
   const ownedBox = h('div', { class: 'owned' });
   const pauseBox = h('div', { class: 'battle-pause', hidden: true },
     h('div', { class: 'card' },
       h('h2', {}, '一時停止'),
       ownedBox,
+      tools?.card,
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: onResume }, '続ける', h('kbd', {}, 'Enter')),
         h('button', { class: 'btn', onclick: onQuit }, 'やめる'))));

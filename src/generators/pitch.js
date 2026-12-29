@@ -50,6 +50,11 @@ export const pitch = {
     weakField,
   ],
 
+  live: [
+    { key: 'set', label: '難しさ', options: [{ id: 'white', label: '7音' }, { id: 'chroma', label: '12音' }] },
+    { key: 'ref', label: '基準の音', options: [{ id: 'C', label: 'ド' }, { id: 'A', label: 'ラ' }, { id: 'none', label: 'なし' }] },
+  ],
+
   allKeys: () => [...Array(12).keys()].map((pc) => `pc${pc}`),
   pool: (s) => (s.set === 'white' ? WHITE_PCS : [...Array(12).keys()]).map((pc) => ({ key: `pc${pc}`, pc })),
 

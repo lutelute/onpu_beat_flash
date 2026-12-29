@@ -51,7 +51,8 @@ export function makeSingScorer({ notes, tol = 30, temper = 'equal', tonic = 0 })
       n.frames.push({ t, c });
       return { note: n, c };
     },
-    result: () => scoreItems(items, tol),
+    /** 採点。tol を渡すと、そのきびしさで全部を採点し直す（途中できびしさを変えたとき） */
+    result: (t = tol) => scoreItems(items, t),
   };
 }
 

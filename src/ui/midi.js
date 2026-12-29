@@ -89,6 +89,7 @@ export function onChord(life, fn, { allow = null } = {}) {
     clearTimeout(pending?.timer);
     pending = null;
   }, { once: true });
+  return me; // 出す種類が途中で変わったら、allow を書き換える
 }
 
 const ports = new Map();

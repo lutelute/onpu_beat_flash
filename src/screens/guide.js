@@ -62,6 +62,6 @@ export function mountGuide(root) {
         h('li', {}, '慣れたら、譜読みフラッシュの「検定」で級を上げ、範囲を「加線1本まで」に広げます。音の高さ（オクターブ）を間違えやすい人は、答え方を「高さまで（オクターブも）」にします（楽器やマイクで答えるときも、オクターブまで合わないと正解になりません）。')),
       h('div', { class: 'actions' }, h('a', { class: 'btn primary', href: '#/game/flash' }, '譜読みフラッシュで練習する'))),
     h('nav', { class: 'chips toc', 'aria-label': '音部記号' }, CLEF_ORDER.map((c) => h('a', { class: 'chip', href: `#/guide`, onclick: (e) => { e.preventDefault(); document.getElementById(`clef-${c}`)?.scrollIntoView({ behavior: 'smooth' }); } }, CLEFS[c].label))),
-    ...CLEF_ORDER.map(card),
+    h('div', { class: 'cols' }, CLEF_ORDER.map(card)), // 横長の画面では 2 列
   );
 }

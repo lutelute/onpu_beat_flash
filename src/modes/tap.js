@@ -1,6 +1,6 @@
 // リズム練習：リズム譜を見て、メトロノームに合わせて音符のところで叩く
 // 1 問 = 1〜4 小節。数え（1 小節）→（お手本 → 数え）→ あなたの番。判定は譜読みリズムと同じ rhythmEngine
-// お手本のあり・なしとテンポ（ダイヤル）は、演奏しながら変えられる。時刻は拍で持ち、core/tempoMap.js で秒に直す
+// お手本のあり・なし・テンポ（ダイヤル）・難しさは、演奏しながら変えられる（ui/runTools.js）。時刻は拍で持ち、core/tempoMap.js で秒に直す
 import { h, typingInField } from '../ui/dom.js';
 import { onMidiInput, onMidiNote } from '../ui/midi.js';
 import { DRUMS, drumFor, EMPTY_PADS } from '../core/beatPads.js';
@@ -11,8 +11,10 @@ import { COLOR } from '../render/staff.js';
 import { renderRhythm } from '../render/rhythmScore.js';
 import { makeRhythmEngine, WINDOWS } from '../core/rhythmEngine.js';
 import { makeTempo } from '../core/tempoMap.js';
-import { tempoDial, tempoText } from '../ui/tempoDial.js';
-import { setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen, rateCell } from './common.js';
+import { easiest, spanText } from '../core/ladder.js';
+import { runTools } from '../ui/runTools.js';
+import { tempoText } from '../ui/tempoDial.js';
+import { laddersOf, liveSteps, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen, rateCell } from './common.js';
 import { readShared } from './share.js';
 
 const COUNT = { n4: { label: '4問', n: 4 }, n8: { label: '8問', n: 8 }, n16: { label: '16問', n: 16 }, endless: { label: 'エンドレス', n: Infinity } };
@@ -85,10 +87,11 @@ export function mountTap(root, { game, gen, life, query }) {
     const sound = await audioReady();
     if (!L.alive) return;
     const clock = sound ? audioNow : () => performance.now() / 1000;
-    const rng = makeRng(seed);
+    let rng = makeRng(seed);
     const offset = ms.offset / 1000;
     const total = COUNT[ms.count].n;
-    const log = []; // { cell, grade, dt }
+    const log = []; // { cell, grade, dt, level }
+    let changed = false; // 途中で難しさを変えたか（同じ問題をもう一度は出せない）
     let extra = 0;
     let ended = false;
     let prev = null;
@@ -110,30 +113,34 @@ export function mountTap(root, { game, gen, life, query }) {
       id, h('button', { type: 'button', class: 'beat-key', dataset: { drum: id } },
         h('span', {}, label), h('kbd', {}, String(i + 1))),
     ]));
-    // 演奏しながら変えるもの：お手本のあり・なし、テンポのダイヤル
-    const demo = h('button', { type: 'button', class: 'btn small demo-btn', onclick: (e) => {
-      save({ listen: !ms.listen });
-      drawDemo();
-      // まだ自分の番が来ていなければ、この問題からお手本なしにする
-      if (!ms.listen && cur?.listen && cur.tempo.beat(clock()) < cur.you - cur.perBar) cur.skip = true;
-      if (e.detail) e.currentTarget.blur();
-    } });
-    const drawDemo = () => {
-      demo.replaceChildren('お手本 ', h('b', {}, ms.listen ? 'あり' : 'なし'));
-      demo.setAttribute('aria-pressed', String(ms.listen));
-    };
-    drawDemo();
-    const dial = tempoDial({ L, value: ms.bpm, ...BPM, onChange: (bpm) => {
-      save({ bpm });
-      if (!cur) return;
-      cur.tempo.set(bpm, clock() + AHEAD);
-      for (const n of eng?.notes ?? []) if (!n.judged) n.t = cur.tempo.time(n.beat);
-    } });
+    // 演奏しながら変えるもの：お手本のあり・なし、テンポ、難しさ
+    const waiting = (margin = 0) => cur && cur.tempo.beat(clock()) < cur.you - margin; // まだ自分の番の前か
+    const tools = runTools({ L, items: [
+      { id: 'listen', type: 'switch', label: 'お手本', get: () => ms.listen, set: (listen) => {
+        save({ listen });
+        // まだ自分の番の前なら、いまの問題から変える（なし → すぐ自分の番、あり → お手本から）
+        if (cur && cur.listen !== listen && waiting(listen ? 0 : cur.perBar)) cur.skip = 'again';
+      } },
+      { id: 'bpm', type: 'dial', value: ms.bpm, ...BPM, onChange: (bpm) => {
+        save({ bpm });
+        if (!cur) return;
+        cur.tempo.set(bpm, clock() + AHEAD);
+        for (const n of eng?.notes ?? []) if (!n.judged) n.t = cur.tempo.time(n.beat);
+      } },
+      ...liveSteps(gen, { get: () => gs, set: (p) => {
+        saveSettings('gen', gen.id, (gs = { ...gs, ...p }));
+        weights = snapshotWeights(gen, gs);
+        if (log.length) changed = true;
+        else [rng, prev] = [makeRng(seed), null]; // まだ 1 つも叩いていなければ、はじめから数え直す
+        // まだ自分の番の前なら、問題ごと出し直す。叩いているあいだは次の問題から
+        if (waiting()) cur.skip = 'fresh';
+        else if (cur) showPop('次の問題から変わります', COLOR.mute);
+      } }).map((it, i) => ({ ...it, main: i === 0 })),
+    ] });
     const pads = h('div', { class: 'beat-grid beat-live', role: 'group', 'aria-label': 'ビートパッド' }, [...drums.values()]);
     root.replaceChildren(
-      h('div', { class: 'runbar' }, progress, h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
+      h('div', { class: 'runbar' }, progress, tools.el, h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
       h('div', { class: 'pbar' }, h('span')),
-      h('div', { class: 'run-tools' }, demo, dial.el),
       h('div', { class: 'stage-wrap' }, stage, count),
       pop,
       ms.pads ? pads : tapBtn,
@@ -143,7 +150,7 @@ export function mountTap(root, { game, gen, life, query }) {
     if (import.meta.env?.DEV) window.__tap = { get eng() { return eng; }, clock, offset };
 
     let eng = null; // いまの問題の判定（あなたの番のときだけ）
-    let cur = null; // いまの問題 { q, notes, tempo, listen, you: あなたの番の拍, perBar, skip }
+    let cur = null; // いまの問題 { q, notes, tempo, listen, level, you: あなたの番の拍, perBar, skip }
     const showPop = (text, color) => {
       pop.textContent = text;
       pop.style.color = color;
@@ -172,7 +179,7 @@ export function mountTap(root, { game, gen, life, query }) {
     function judged({ note, grade, dt }) {
       const n = cur.notes[note.item.i];
       if (n?.el) n.el.style.color = GRADE_COLOR[grade];
-      log.push({ cell: note.item.cell, grade, dt });
+      log.push({ cell: note.item.cell, grade, dt, level: cur.level });
       const bpm = cur.tempo.bpmAt(note.beat);
       lo = Math.min(lo, bpm);
       hi = Math.max(hi, bpm);
@@ -183,7 +190,7 @@ export function mountTap(root, { game, gen, life, query }) {
 
     // 1 問ぶんの流れ。場面の区切りはすべて拍で持つ（テンポが途中で変わっても、譜面とずれないように）
     //   0 = 数えはじめ → play =（お手本 → 数え →）あなたの番 → end
-    // 戻り値：お手本を途中でやめたら false（同じ問題を、お手本なしで出し直す）
+    // 戻り値：終わったら 'done'。途中で変えたときは 'again'（同じ問題を出し直す）か 'fresh'（新しい難しさの問題に替える）
     async function playOne(q) {
       const r = renderRhythm(score, q.prompt, perRow);
       const perBar = q.prompt.beats; // 1 小節の拍
@@ -192,7 +199,7 @@ export function mountTap(root, { game, gen, life, query }) {
       const you = listen ? 2 * perBar + len : perBar;
       const end = you + len;
       const tempo = makeTempo(ms.bpm, clock() + 0.35);
-      const now0 = { q, notes: r.notes, tempo, listen, you, perBar, skip: false };
+      const now0 = { q, notes: r.notes, tempo, listen, level: gs.level, you, perBar, skip: '' };
       cur = now0;
       // 鳴らすもの（拍の順）：数えとメトロノーム、お手本
       const cues = [];
@@ -237,17 +244,17 @@ export function mountTap(root, { game, gen, life, query }) {
         };
         requestAnimationFrame(frame);
       });
-      if (!L.alive || ended) return true;
+      if (!L.alive || ended) return 'done';
       if (now0.skip) {
         stopAll();
         eng = null;
-        return false;
+        return now0.skip;
       }
       eng.sweep(Infinity).forEach(judged);
       eng = null;
       done++;
       root.querySelector('.pbar span').style.width = Number.isFinite(total) ? `${(100 * done) / total}%` : '0';
-      return true;
+      return 'done';
     }
 
     function finish(completed, note) {
@@ -255,7 +262,7 @@ export function mountTap(root, { game, gen, life, query }) {
       ended = true;
       stopAll();
       L.end();
-      result(seed, { log, extra, completed, weights, note, lo: log.length ? lo : ms.bpm, hi: log.length ? hi : ms.bpm });
+      result(seed, { log, extra, completed, weights, note, changed, lo: log.length ? lo : ms.bpm, hi: log.length ? hi : ms.bpm });
     }
 
     for (const [drum, button] of ms.pads ? drums : [['kick', tapBtn]]) {
@@ -291,8 +298,10 @@ export function mountTap(root, { game, gen, life, query }) {
     while (!ended && done < total) {
       const q = gen.make(gs, { rng, prev, weight: weightFn(weights) });
       prev = q;
-      while (!(await playOne(q)));
+      let how;
+      do how = await playOne(q); while (how === 'again');
       if (!L.alive || ended) return;
+      if (how === 'fresh') continue;
       // 次の問題の前に少し間
       if (!(await L.sleep(500))) return;
     }
@@ -300,12 +309,14 @@ export function mountTap(root, { game, gen, life, query }) {
   }
 
   // ---------------- 結果 ----------------
-  function result(seed, { log, extra, completed, weights, note, lo, hi }) {
+  function result(seed, { log, extra, completed, weights, note, changed, lo, hi }) {
     const L = life.child();
     const g = globalSettings();
     const tally = { perfect: 0, great: 0, good: 0, miss: 0 };
     for (const r of log) tally[r.grade]++;
-    const key = recordKey(gen, gs, { ...ms, bpm: lo }); // 途中でテンポを変えたら、いちばん遅かったところの記録にする
+    // 途中で変えたら、いちばん遅かったテンポ・いちばんやさしかった難しさの記録にする
+    const levels = log.map((r) => r.level);
+    const key = recordKey(gen, { ...gs, ...easiest(log, laddersOf(gen)) }, { ...ms, bpm: lo });
     const n = log.length;
     const pts = tally.perfect * 3 + tally.great * 2 + tally.good;
     const acc = n ? Math.round((100 * pts) / (3 * n)) : 0;
@@ -342,7 +353,7 @@ export function mountTap(root, { game, gen, life, query }) {
     resultScreen({
       root, L, pass: full,
       title: full ? 'ぜんぶ叩けました！' : completed ? (acc >= 90 ? 'よくできました' : '結果') : '途中までの結果',
-      sub: [tempoText(lo, hi), tendency].filter(Boolean).join('・'),
+      sub: [tempoText(lo, hi), spanText(levels, gen.live[0].options), tendency].filter(Boolean).join('・'),
       badge: isNew ? '自己ベスト更新' : null,
       tiles: [
         ['正確さ', `${acc}%`, acc >= 90 ? 'ok' : ''],
@@ -354,8 +365,8 @@ export function mountTap(root, { game, gen, life, query }) {
       ],
       body: [note ? h('p', { class: 'notice' }, note) : null, table].filter(Boolean),
       primary: ['もう一度', () => run(newSeed())],
-      secondary: [['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
-      foot: [h('span', {}, `自己ベスト: ${rec == null ? '—' : `${rec}%`}`), shareButton(game, gs, ms, seed)],
+      secondary: [changed ? null : ['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
+      foot: [h('span', {}, `自己ベスト: ${rec == null ? '—' : `${rec}%`}`), shareButton(game, gs, ms, changed ? null : seed)],
     });
   }
 }

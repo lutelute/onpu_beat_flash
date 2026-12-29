@@ -1,4 +1,5 @@
 // 遊び方どうしで使う画面の部品（設定の画面・問題の見せ方・結果の画面と内訳）
+import { spanText } from '../core/ladder.js';
 import { h, fmtSec, pct, onControl } from '../ui/dom.js';
 import { midiPanel } from '../ui/midiPanel.js';
 import { ensureAudio } from '../render/audio.js';
@@ -162,8 +163,8 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
     h('p', { class: 'lead' }, game.lead),
     ['tap', 'battle', 'rhythm', 'flash', 'pitch', 'quick', 'chord'].includes(game.id) ? midiPanel(L, true) : null,
     sharedSeed ? h('p', { class: 'notice' }, `共有された設定と問題（問題番号 #${sharedSeed}）で開きました。「はじめる」でその問題が出ます。`) : null,
-    ...(modeFirst ? [modeCard, genCard] : [genCard, modeCard]),
-    moreCard,
+    // 横長の画面では 2 列（style.css の .cols）
+    h('div', { class: 'cols' }, h('div', { class: 'col' }, modeFirst ? modeCard : genCard), h('div', { class: 'col' }, modeFirst ? genCard : modeCard, moreCard)),
     infoEl,
     h('div', { class: 'actions sticky' },
       h('button', { class: 'btn primary big', onclick: start }, 'はじめる', h('kbd', {}, 'Enter')),
@@ -196,10 +197,23 @@ export function snapshotWeights(gen, gs) {
 }
 export const weightFn = (snap) => (snap ? (k) => snap[k] ?? 1 : undefined);
 
-/** 結果の画面の下に置く「共有」の文字リンク */
+/** 生成器の段（gen.live）を、遊びながら変える帯（ui/runTools.js）の部品にする。keys = 出す項目、names = 名前を替えるとき */
+export const liveSteps = (gen, { get, set, keys = null, names = {} }) =>
+  gen.live.filter((x) => !keys || keys.includes(x.key)).map((x) => ({
+    ...x, id: x.key, type: 'step', label: names[x.key] ?? x.label, get: () => get()[x.key], set: (v) => set({ [x.key]: v }),
+  }));
+/** 生成器の段 { 項目: やさしい順の選択肢 }（途中で変えた回の記録を決める easiest に渡す） */
+export const laddersOf = (gen) => Object.fromEntries(gen.live.map((x) => [x.key, x.options]));
+
+/** 途中で変えた項目の書き方（結果の画面に出す）：「音の範囲 五線の中〜加線1本」。変えていなければ空 */
+export const changedText = (gen, used) => gen.live
+  .map((x) => [x, spanText(used.map((u) => u[x.key]), x.options, x.text)])
+  .filter(([, text]) => text.includes('〜')).map(([x, text]) => `${x.label} ${text}`).join('・');
+
+/** 結果の画面の下に置く「共有」の文字リンク。途中で出題を変えた回は seed を null にする（同じ問題にならないので） */
 export const shareButton = (game, gs, ms, seed) =>
   // 苦手を多めに出す設定では、並びが人ごとの記録で変わるので問題は配れない（設定だけ配る）
-  gs.weak
+  gs.weak || seed == null
     ? h('button', { class: 'linkbtn', onclick: () => shareLink(shareURL(game, gs, ms), game.title) }, '設定を共有')
     : h('button', { class: 'linkbtn', onclick: () => shareLink(shareURL(game, gs, ms, seed), `${game.title} 問題番号 #${seed}`) }, `この問題を共有（#${seed}）`);
 

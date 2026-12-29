@@ -1,4 +1,5 @@
 // 1 問ずつ答える遊び方。譜面の問題（即答）にも音の問題（聞き取り）にも使う
+// 出題の範囲（生成器の live）と、答えたあとの進み方は、遊びながら変えられる（ui/runTools.js）
 import { h, fmtSec, typingInField, onControl } from '../ui/dom.js';
 import { makePad } from '../ui/pads.js';
 import { onMidiNote, onChord } from '../ui/midi.js';
@@ -6,8 +7,10 @@ import { makeRng, newSeed } from '../core/rng.js';
 import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
 import { playEvents, stopAll, sfx } from '../render/audio.js';
 import { COLOR } from '../render/staff.js';
-import { promptSVG, breakdown, summary, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
+import { promptSVG, breakdown, changedText, laddersOf, liveSteps, summary, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen } from './common.js';
 import { icon } from '../ui/icons.js';
+import { runTools } from '../ui/runTools.js';
+import { easiest } from '../core/ladder.js';
 import { roundClock } from '../core/roundClock.js';
 import { missedQuestions, reviewDeck } from '../core/review.js';
 import { readShared } from './share.js';
@@ -85,33 +88,46 @@ export function mountQuiz(root, { game, gen, life, query }) {
   function run(seed, weights = snapshotWeights(gen, gs)) {
     const rng = makeRng(seed);
     let prev = null;
+    let changed = false; // 途中で出題を変えたか（同じ問題をもう一度は出せない）
     questionRound({
-      root, life, gen, gs, len: LENGTHS[ms.length], feedback: ms.feedback,
-      make: () => (prev = gen.make(gs, { rng, prev, weight: weightFn(weights) })),
-      onFinish: (log, done) => result(log, seed, { done, weights }),
+      root, life, gen, gs, len: LENGTHS[ms.length], feedback: () => ms.feedback,
+      make: () => (prev = { ...gen.make(gs, { rng, prev, weight: weightFn(weights) }), gs }),
+      live: {
+        get: () => gs,
+        set: (p) => {
+          saveSettings('gen', gen.id, (gs = { ...gs, ...p }));
+          weights = snapshotWeights(gen, gs);
+          changed = true;
+        },
+        setFeedback: (feedback) => saveSettings('mode', game.id, (ms = { ...ms, feedback })),
+      },
+      onFinish: (log, done) => result(log, seed, { done, weights, changed }),
     });
   }
 
   // ---------------- 結果 ----------------
-  function result(log, seed, { done, weights }) {
+  function result(log, seed, { done, weights, changed }) {
     const L = life.child();
     const g = globalSettings();
     const s = summary(log);
     const len = LENGTHS[ms.length];
     let isNew = false;
-    const total = log.reduce((t, r) => t + r.ms, 0);
+    const total = log.reduce((t, r) => t + r.ms + r.lost, 0);
+    // 途中で変えたら、いちばんやさしかった出題の記録にする
+    const used = log.map((r) => r.q.gs);
+    const key = recordKey(game, gen, { ...gs, ...easiest(used, laddersOf(gen)) }, ms);
     const finished = done && (len.sec || len.count);
     if (finished && log.length) {
       const rec = len.sec ? { ok: s.ok, ng: s.ng } : { ok: s.ok, ng: s.ng, time: total };
-      isNew = offerRecord(recordKey(game, gen, gs, ms), rec); // 比べ方は core/sync.js の betterRecord
+      isNew = offerRecord(key, rec); // 比べ方は core/sync.js の betterRecord
     }
     const perfect = finished && s.n > 0 && s.rate === 100;
-    const best = getRecord(recordKey(game, gen, gs, ms));
+    const best = getRecord(key);
     resultScreen({
       root, L,
       pass: perfect,
       title: perfect ? '全問正解！' : !done ? '途中までの結果' : s.rate >= 90 ? 'よくできました' : s.rate >= 70 ? 'もう少し' : '結果',
-      sub: s.n === 0 ? 'まだ答えていません' : len.sec ? `${len.label}で ${s.ok}問 正解` : `${s.n}問中 ${s.ok}問 正解`,
+      sub: [s.n === 0 ? 'まだ答えていません' : len.sec ? `${len.label}で ${s.ok}問 正解` : `${s.n}問中 ${s.ok}問 正解`, changedText(gen, used)].filter(Boolean).join('・'),
       badge: isNew ? '自己ベスト更新' : null,
       tiles: s.n ? [
         ['正答率', `${s.rate}%`, s.rate >= 90 ? 'ok' : ''],
@@ -122,24 +138,26 @@ export function mountQuiz(root, { game, gen, life, query }) {
       review: reviewMisses({ root, life, gen, gs, log }),
       body: [breakdown(gen, gs, log, g.naming)],
       primary: ['もう一度', () => run(newSeed())],
-      secondary: [['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
+      secondary: [changed ? null : ['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
       foot: [
         ms.length === 'endless' ? null : h('span', {}, `自己ベスト: ${recordText(best, ms)}`),
-        shareButton(game, gs, ms, seed),
+        shareButton(game, gs, ms, changed ? null : seed),
       ],
     });
   }
 }
 
 // 本番と復習で出題・判定・入力・音の再生を共通にする。
-function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, deck }) {
+// 問題 q が自分の設定 q.gs を持っていれば、それに合わせて答えるボタンを作り直す（途中で出題を変えた回と、その復習）
+// live = 遊びながら変えるもの { get, set, setFeedback }（復習では出さない）
+function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, deck, live }) {
   const L = life.child();
   phase('run');
   const g = globalSettings();
-  const space = spaceOf(gen, gs);
   const log = [];
   let q = null;
   let t0 = 0;
+  let lost = 0; // 途中で出題を変えて、出し直す前の問題に使った時間（記録の時間には入れる）
   let state = 'wait'; // ask → 答え待ち / shown → 答え合わせ中 / done
   let advanceTimer = 0;
   let playTimer = 0;
@@ -154,7 +172,27 @@ function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, dec
   const stage = h('div', { class: 'stage' });
   const reveal = h('div', { class: 'reveal', 'aria-live': 'polite' });
   const controls = h('div', { class: 'controls' });
-  const pad = makePad(gen.answerPad(gs), { naming: g.naming, keyHints: g.keyHints, onAnswer: answer });
+  const newPad = () => makePad(gen.answerPad(gs), { naming: g.naming, keyHints: g.keyHints, onAnswer: answer });
+  let pad = newPad();
+  let chords = null; // 和音で答えるとき、選んでよい種類（onChord）
+  function use(next) {
+    if (!next || next === gs) return;
+    gs = next;
+    const old = pad;
+    pad = newPad();
+    old.el.replaceWith(pad.el);
+    if (chords) chords.allow = gs.set;
+  }
+  const tools = live && runTools({ L, items: [
+    ...liveSteps(gen, { get: live.get, set: (p) => {
+      live.set(p);
+      if (state !== 'ask') return; // 答え合わせのあいだは、次の問題から
+      lost += clock.elapsed() - t0;
+      asked--;
+      next();
+    } }).map((it, i) => ({ ...it, main: i === 0 })),
+    { id: 'feedback', type: 'switch', label: '答えのあと', on: 'すぐ次へ', off: '止まる', get: () => feedback() === 'fast', set: (fast) => live.setFeedback(fast ? 'fast' : 'study') },
+  ] });
 
   const resumeButton = h('button', { class: 'btn primary', onclick: resume }, 'つづける');
   const pauseNote = h('p');
@@ -163,7 +201,7 @@ function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, dec
       h('button', { class: 'btn ghost', onclick: () => finish(false) }, 'ここまでの結果を見る')));
   const pauseButton = h('button', { class: 'btn small quiz-pause', onclick: pause, title: '一時停止' }, 'Ⅱ 休憩');
   root.replaceChildren(...[
-    h('div', { class: 'runbar quiz-bar' }, progress, score,
+    h('div', { class: 'runbar quiz-bar' }, progress, tools?.el, score,
       h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc')), pauseButton),
     deck ? h('div', { class: 'review-track' },
       h('span', {}, '1問ずつ、2回正解でクリア'), bar, h('small', {}, '成績には含めません')) : len.sec || len.count ? bar : null,
@@ -265,6 +303,7 @@ function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, dec
     if ((len.count && log.length >= len.count) || (deck && !deck.current)) return finish(true);
     stopAll();
     q = make();
+    use(q.gs);
     asked++;
     pad.clear();
     pad.setEnabled(true);
@@ -292,8 +331,9 @@ function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, dec
     const ok = id === q.answer;
     const dt = clock.elapsed() - t0;
     if (deck) deck.answer(ok);
-    else recordAnswer(space, q.key, { ok, ms: dt, given: id });
-    log.push({ q, id, ok, ms: dt });
+    else recordAnswer(spaceOf(gen, gs), q.key, { ok, ms: dt, given: id });
+    log.push({ q, id, ok, ms: dt, lost });
+    lost = 0;
     pad.mark(id, ok ? 'ok' : 'ng');
     if (!ok) pad.mark(q.answer, 'ok');
     pad.setEnabled(false);
@@ -314,7 +354,7 @@ function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, dec
     ].filter(Boolean)); // replaceChildren は null を「null」という文字にしてしまうので除く
     updateTop();
 
-    if (feedback === 'fast') {
+    if (feedback() === 'fast') {
       advanceIn(ok ? 160 : 1100);
       return;
     }
@@ -365,7 +405,7 @@ function questionRound({ root, life, gen, gs, len, feedback, make, onFinish, dec
   // コード聞き取り：楽器（マイク）や MIDI 鍵盤で和音を弾いて答えられる。弾いた和音の種類が答え
   // （同じ音の組み合わせになる読みが出す種類の中にあれば、それで答える。出す種類の中から選ぶ）
   if (gen.id === 'chord') {
-    onChord(L, (c) => {
+    chords = onChord(L, (c) => {
       if (clock.paused || state !== 'ask') return;
       answer(c.alts.includes(q.answer) ? q.answer : c.quality);
     }, { allow: gs.set });
@@ -379,7 +419,7 @@ export function reviewMisses({ root, life, gen, gs, log }) {
   function start(questions, back) {
     const deck = reviewDeck(questions);
     questionRound({
-      root, life, gen, gs, deck, len: { total: questions.length }, feedback: 'study',
+      root, life, gen, gs, deck, len: { total: questions.length }, feedback: () => 'study',
       make: () => deck.current,
       onFinish: (answers) => {
         const rest = deck.remaining;

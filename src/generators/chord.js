@@ -59,6 +59,15 @@ export const chord = {
     weakField,
   ],
 
+  live: [
+    {
+      key: 'set', label: '難しさ',
+      options: [['maj', 'min'], ['maj', 'min', 'dim', 'aug'], ['maj', 'min', 'dim', 'aug', 'sus4'], CHORDS.map((x) => x.id)].map((id) => ({ id, label: `${id.length}種類` })),
+      text: (v) => `${v.length}種類`,
+    },
+    { key: 'play', label: '鳴らし方', options: [{ id: 'both', label: '分散→同時' }, { id: 'arp', label: '分散' }, { id: 'block', label: '同時' }] },
+  ],
+
   allKeys: () => CHORDS.map((x) => x.id),
   pool: (s) => CHORDS.filter((x) => s.set.includes(x.id)).map((x) => ({ key: x.id, ...x })),
 
