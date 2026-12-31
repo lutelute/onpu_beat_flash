@@ -345,6 +345,133 @@ test('途中でテンポを変えても、変えたあとの時刻どおりに�
   }
 });
 
+// ---------------- いつも同じだけ遅れる（早まる）分 ----------------
+/** 種の決まった、平均 0・ばらつき sd 秒のずれ */
+function jitter(seed, sd = 0.02) {
+  const rng = makeRng(seed);
+  return () => sd * Math.sqrt(-2 * Math.log(1 - rng.next())) * Math.cos(2 * Math.PI * rng.next());
+}
+/** beats 拍に、late 秒遅れ・ばらつきありで叩く */
+const human = (beats, late, seed) => (tempo) => {
+  const off = jitter(seed);
+  return beats.map((b) => tempo.time(b) + late + off());
+};
+const span = (n, from = 1, step = 1) => Array.from({ length: n }, (_, i) => from + i * step);
+const near = (got, want, name, by = 0.02) => assert.ok(Math.abs(got - want) < by, `${name}：lag ${got}（${want} のはず）`);
+
+test('遅れ・早まりがあっても、ばらつき 20 ミリ秒なら 8 小節以内に 3 回続けて「できた」になる', () => {
+  for (const id of ['s4', 'eds', 't3', 's6']) for (const late of [0, 0.05, 0.08, -0.06]) for (const demo of [false, true]) for (const seed of [1, 2, 3]) {
+    const card = cardOf(id);
+    const mine = demo ? span(8, 2, 2) : span(8);
+    const { done } = play(card, 80, { listen: () => demo, bars: mine.at(-1) + 1, taps: human(mine.flatMap((b) => beatsOf(card, b)), late, seed) });
+    const row = done.slice(0, 8).map((ok) => (ok ? '○' : '×')).join('');
+    assert.ok(row.includes('○○○'), `${id} ${late} お手本${demo ? 'あり' : 'なし'} 種${seed} ${row}`);
+  }
+});
+
+test('lag は、叩いた時刻のずれの中央値になる。はじめの値も渡せて、±0.12 秒で頭打ち', () => {
+  const card = cardOf('e2');
+  for (const late of [0, 0.05, 0.08, -0.06]) near(play(card, 80, { bars: 4, taps: human(span(4).flatMap((b) => beatsOf(card, b)), late, 7) }).loop.lag, late, `${late}`, 0.03); // 8 音の中央値のばらつきは 1σ で 9 ミリ秒ほど
+  const exactly = (late, bars = 1) => play(card, 80, { bars: bars + 1, taps: (tempo) => exact(card, ...span(bars))(tempo).map((t) => t + late) }).loop.lag;
+  near(exactly(0.14), 0.12, '頭打ち', 1e-9);
+  near(exactly(-0.13), -0.12, '頭打ち', 1e-9);
+  near(exactly(0.17), 0, '0.15 秒より大きいずれ', 1e-9);
+  const tempo = makeTempo(80, T0);
+  assert.equal(makeDrillLoop({ card, kind: 'tap', tempo, lag: 0.05 }).lag, 0.05);
+  assert.equal(makeDrillLoop({ card, kind: 'tap', tempo }).lag, 0);
+});
+
+test('遅れを引いても、まちがいは「できた」にならない', () => {
+  const wrong = {
+    't3 を八分 2 つで': ['t3', [0, 0.5]],
+    're を表で': ['re', [0]],
+    'tr1 を 3 つとも': ['tr1', [0, 1 / 3, 2 / 3]],
+    'ess のつもりで sse': ['ess', [0, 0.25, 0.5]],
+  };
+  for (const [name, [id, at]] of Object.entries(wrong)) for (const late of [0, 0.05, -0.05]) for (const seed of [1, 2, 3]) for (const demo of [false, true]) {
+    const mine = demo ? span(12, 2, 2) : span(12);
+    const beats = mine.flatMap((b) => [0, 1, 2, 3].flatMap((k) => at.map((x) => b * 4 + k + x)));
+    const { done } = play(cardOf(id), 80, { listen: () => demo, bars: mine.at(-1) + 1, taps: human(beats, late, seed) });
+    assert.ok(done.length >= 12, name);
+    assert.ok(done.slice(0, 12).every((ok) => !ok), `${name} ${late} 種${seed} ${done}`);
+  }
+});
+
+test('叩いた数が合わない小節では、lag は変わらない', () => {
+  for (const id of ['e2', 's4', 'eds', 't3', 'e2~|e2']) {
+    const card = cardOf(id);
+    const all = beatsOf(card, 1);
+    const lagOf = (beats) => play(card, 80, { bars: 2, taps: (tempo) => beats.map((b) => tempo.time(b) + 0.04) }).loop.lag;
+    near(lagOf(all), 0.04, id, 1e-9);
+    all.forEach((_, i) => assert.equal(lagOf(all.filter((__, k) => k !== i)), 0, `${id} ${i + 1} つめを抜いた`));
+    assert.equal(lagOf([...all, all[1] + card.onsets[0].gap / 2]), 0, `${id} 1 つ多い`);
+    assert.equal(lagOf([]), 0, id);
+  }
+});
+
+test('お手本に合わせて叩いた音では、lag は変わらない', () => {
+  each((card, bpm, name) => {
+    for (const dt of [-0.03, 0, 0.03]) {
+      const only = play(card, bpm, { listen: () => true, bars: 5, taps: (tempo) => exact(card, 1, 3)(tempo).map((t) => t + dt) });
+      assert.equal(only.loop.lag, 0, `${name} ${dt}`);
+      // 自分の番も叩いたときは、自分の番のずれだけで決まる
+      const both = play(card, bpm, { listen: () => true, bars: 5, taps: (tempo) => [...exact(card, 1, 3)(tempo).map((t) => t + dt), ...exact(card, 2, 4)(tempo)] });
+      near(both.loop.lag, 0, `${name} ${dt}`, 1e-6);
+    }
+  });
+});
+
+test('新しい lag は次の小節から効き、もう出した判定は変わらない', () => {
+  for (const late of [0.08, -0.06]) for (const card of [cardOf('s4'), cardOf('t3'), cardOf('e2')]) {
+    const tempo = makeTempo(80, T0);
+    const loop = makeDrillLoop({ card, kind: 'tap', listen: () => false, tempo });
+    const queue = exact(card, 1, 2, 3)(tempo).map((t) => t + late);
+    let before = 0;
+    let changes = 0;
+    const judgedNotes = () => loop.bars.flatMap((b) => b.eng?.notes ?? []).filter((n) => n.judged);
+    for (let t = T0 - 0.25; tempo.beat(t) < 16.9; t += 0.01) {
+      loop.plan(t);
+      while (queue.length && queue[0] <= t) loop.press(queue.shift());
+      const was = new Map(judgedNotes().map((n) => [n, n.grade]));
+      const { missed } = loop.sweep(t);
+      assert.equal(judgedNotes().length, was.size + missed.length);
+      for (const [n, grade] of was) assert.equal(n.grade, grade);
+      if (loop.lag === before) continue;
+      // 変わった直後にもう一度見ても、増えも減りもしない
+      const { length } = judgedNotes();
+      assert.deepEqual(loop.sweep(t), { missed: [], done: [] });
+      assert.equal(judgedNotes().length, length);
+      if (!changes++) assert.ok(loop.bars[1].closed && !loop.bars[2].closed);
+      before = loop.lag;
+    }
+    assert.ok(changes, '変わらなかった');
+    near(loop.lag, late, card.id, 1e-6);
+  }
+});
+
+test('テンポを途中で変えた小節でも、lag がおかしな値にならない', () => {
+  for (const id of ['e2', 's4', 'eds', 't3', 'q', 'e2~|e2']) for (const [from, to] of [[80, 160], [160, 60], [100, 104]]) for (const late of [0, 0.05, -0.05]) for (const when of [5.1, 6.4, 7.8]) {
+    const card = cardOf(id);
+    const seen = [];
+    const { loop } = play(card, from, {
+      bars: 4,
+      taps: (tempo) => exact(card, 1)(tempo).map((t) => t + late),
+      at: [[when, ({ loop: l, t, queue, tempo }) => {
+        const rest = queue.map((x) => tempo.beat(x - late));
+        l.setTempo(to, t + 0.18);
+        queue.splice(0, queue.length, ...[...rest, ...beatsOf(card, 2), ...beatsOf(card, 3)].map((b) => tempo.time(b) + late));
+      }], [8.9, ({ loop: l }) => seen.push(l.lag)]],
+    });
+    const name = `${id} ${from}→${to} ${late} ${when}`;
+    // 等間隔に並ぶ s4 だけは、♩=160 で「50 ミリ秒早い」と「1 つ前の音に 44 ミリ秒遅い」が、打鍵からは見分けられない（どちらでも判定は同じ）
+    const same = (lag) => id === 's4' && late < 0 && Math.abs(lag - late - 15 / 160) < 1e-6;
+    const right = (lag) => Math.abs(lag - late) < 1e-6 || lag === 0 || same(lag);
+    assert.equal(seen.length, 1);
+    assert.ok(right(seen[0]), `${name} 変えた小節のあと ${seen[0]}`);
+    assert.ok(right(loop.lag), `${name} 終わり ${loop.lag}`);
+  }
+});
+
 test('番でないとき・始まる前に叩いても、何も起きない', () => {
   const { presses, done } = play(cardOf('q'), 80, { taps: (tempo) => [T0 - 0.2, tempo.time(1), tempo.time(2.5), ...exact(cardOf('q'), 1, 2)(tempo)] });
   assert.deepEqual(presses.slice(0, 3), [null, null, null]);

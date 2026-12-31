@@ -622,6 +622,37 @@ await scenario('リズムのカード（タイ）：始める前の画面から�
   expect(names.includes(cardOf(id).label), `結果のカードに ${id} が無い ${names}`);
 });
 
+await scenario('リズムのカード：いつも 60 ミリ秒遅れて叩いてもクリアでき、引いた分が結果の下に出る。設定は変わらない', async () => {
+  await open('#/game/tap', base({
+    gen: { rhythmPattern: { level: '2', time: '4', measures: '1', rests: false, ties: false, weak: false } },
+    mode: { tap: { bpm: 120, count: 'n4', listen: false, metronome: true, offset: 0 } },
+  }));
+  const before = await saved();
+  await page.click('.practice-open');
+  await page.waitForSelector('.rc-stage svg');
+  await page.evaluate(() => {
+    const hit = new Set();
+    const id = setInterval(() => {
+      if (!document.querySelector('.rc-stage')) return clearInterval(id);
+      const { live, clock, offset } = window.__cards;
+      for (const n of live?.loop.bars.flatMap((b) => b.eng?.notes ?? []) ?? []) {
+        if (hit.has(n) || clock() - offset < n.t + 0.06) continue;
+        hit.add(n);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+      }
+    }, 4);
+  });
+  await page.click('[data-go="tap"]');
+  expect(await waitFor(async () => (await text('.runbar .progress')).startsWith('できた 1 /'), 25000), '同じだけ遅れて叩くとクリアしない');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.result-foot');
+  const foot = await text('.result-foot');
+  const shown = Number(foot.match(/いつもの遅れ (\d+) ミリ秒を引いて判定しました/)?.[1]);
+  expect(shown >= 50 && shown <= 100, `引いた分が出ない ${foot}`);
+  const after = await saved();
+  expect(JSON.stringify(after.mode) === JSON.stringify(before.mode), 'カードの練習で設定が変わっている');
+});
+
 await scenario('リズムのカード：横向き・小さいスマホでも、1 画面に収まって重ならない', async () => {
   try {
     const miss = (n, ok) => ({ n, ok, ms: 0, msN: 0, conf: {} });

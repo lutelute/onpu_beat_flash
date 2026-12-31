@@ -8,6 +8,7 @@ import { audioReady, audioNow, clickAt, clapAt, stopAll, sfx } from '../render/a
 import { COLOR } from '../render/staff.js';
 import { renderRhythm } from '../render/rhythmScore.js';
 import { makeRhythmEngine, windowsFor, WINDOWS } from '../core/rhythmEngine.js';
+import { clampLag } from '../core/drillLoop.js';
 import { PICK, cardOf, tieCardsFor } from '../generators/rhythmPattern.js';
 import { missedCells, tieNear, weakCells } from '../core/review.js';
 import { makeTempo } from '../core/tempoMap.js';
@@ -60,7 +61,7 @@ export function mountTap(root, { game, gen, life, query }) {
 
   // カードで反復練習（rhythmCards.js）
   const cardIds = (ids) => ids.filter((id) => cardOf(id)); // 叩く音のある型だけ
-  const cards = (sets, back) => rhythmCards({ root, life, sets, ms, back });
+  const cards = (sets, back, lag = 0) => rhythmCards({ root, life, sets, ms, back, lag });
 
   setup();
 
@@ -362,7 +363,7 @@ export function mountTap(root, { game, gen, life, query }) {
         life,
         label: `できなかったリズムをカードで練習（${missed.length}枚）`,
         note: '聴く・叩く　→',
-        open: (back) => cards([{ id: 'missed', label: 'できなかったリズム', ids: missed }], back),
+        open: (back) => cards([{ id: 'missed', label: 'できなかったリズム', ids: missed }], back, hits.length >= 8 ? clampLag(mean / 1000) : 0), // この回のずれの平均から始める
       } : null,
       secondary: [changed ? null : ['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
       foot: [h('span', {}, crossed ? '途中で「自分で組み合わせる」と段をまたいだので、自己ベストには入りません' : `自己ベスト: ${rec == null ? '—' : `${rec}%`}`), shareButton(game, gs, ms, changed ? null : seed)],

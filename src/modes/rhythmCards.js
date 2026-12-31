@@ -28,8 +28,9 @@ const scoreOf = (box, card) => renderRhythm(box, { beats: card.beats, measures: 
  * @param o.sets   [{ id, label, ids: [カードの id（cardOf）] }]  カードの組。2 つ以上なら上で切り替えられる
  * @param o.ms     リズム練習の遊び方の設定（はじめのテンポ・パッド・タイミングの調整に使う。書き戻さない）
  * @param o.back   () => void  もとの画面へ
+ * @param o.lag    いつも遅れる分のはじめの値（秒。早いときは負）。叩くたびに測り直し、カードを替えても引き継ぐ。保存はしない
  */
-export async function rhythmCards({ root, life, sets, ms, back }) {
+export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   const L = life.child();
   phase('run');
   root.replaceChildren(h('p', { class: 'lead center' }, '準備しています…'));
@@ -49,6 +50,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
   let waiting = 0; // 次のカードへ移るまでのタイマー
   let fails = 0;
   let tempos = null; // 叩いたテンポ [遅い, 速い]
+  let used = 0; // 最後に叩き終えた小節の判定で引いた分（結果に出す）
 
   const progress = h('div', { class: 'progress' });
   const strip = h('div', { class: 'rc-strip', role: 'group', 'aria-label': 'カードを選ぶ' });
@@ -173,7 +175,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
   function start(kind) {
     const tempo = makeTempo(bpm, clock() + 0.25);
     deck.current.row = 0;
-    live = { kind, tempo, loop: makeDrillLoop({ card, kind, listen: () => listen, tempo }), cues: [], marks: new Map(), shown: '' };
+    live = { kind, tempo, loop: makeDrillLoop({ card, kind, listen: () => listen, tempo, lag }), cues: [], marks: new Map(), shown: '' };
     const me = live;
     const frame = () => {
       if (!L.alive || live !== me) return;
@@ -186,6 +188,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
         else clickAt(tempo.time(c.b), c.accent);
       }
       const { missed, done } = me.loop.sweep(now - offset);
+      if (done.length) [used, lag] = [lag, me.loop.lag];
       missed.forEach(judged);
       paint(me, now);
       for (const d of done) if (barDone(d)) return;
@@ -280,7 +283,8 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
     const rest = deck.cards.filter((c) => !c.done).map((c) => c.id);
     const pass = !rest.length;
     if (pass && globalSettings().sound) sfx('fanfare');
-    const again = (label, ids) => [label, () => rhythmCards({ root, life, ms: { ...ms, bpm }, back, sets: [{ id: 'rest', label: 'のこり', ids }] })];
+    const lagMs = Math.round(Math.abs(used) * 1000);
+    const again = (label, ids) => [label, () => rhythmCards({ root, life, ms: { ...ms, bpm }, back, lag, sets: [{ id: 'rest', label: 'のこり', ids }] })];
     resultScreen({
       root, L: life.child(), pass,
       title: pass ? 'ぜんぶクリア！' : 'カード練習の結果',
@@ -294,7 +298,10 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
           h('thead', {}, h('tr', {}, h('th', {}, '型'), h('th', {}, 'できた小節'), h('th', {}, ''))),
           h('tbody', {}, tried.map((c) => h('tr', {},
             h('th', {}, cardOf(c.id).label), h('td', {}, rateCell(c.clean, c.tries)), h('td', {}, c.done ? 'クリア' : '—')))))))],
-      foot: [h('span', {}, 'カードの練習は、成績・自己ベストには含めません。')],
+      foot: [
+        h('span', {}, 'カードの練習は、成績・自己ベストには含めません。'),
+        lagMs >= 20 ? h('span', {}, `いつもの${used > 0 ? '遅れ' : '早まり'} ${Math.round(lagMs / 10) * 10} ミリ秒を引いて判定しました`) : null,
+      ].filter(Boolean),
     });
   }
 
