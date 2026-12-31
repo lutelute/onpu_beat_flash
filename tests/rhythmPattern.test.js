@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rhythmPattern, CELLS } from '../src/generators/rhythmPattern.js';
+import { createHash } from 'node:crypto';
+import { rhythmPattern, cardOf, CELLS } from '../src/generators/rhythmPattern.js';
 import { makeRng } from '../src/core/rng.js';
 import { sanitizeSettings } from '../src/core/settings.js';
 import { stepFrom } from '../src/core/ladder.js';
@@ -133,6 +134,54 @@ test('タイをオンにしても、1 問めの型の並びは同じ。オフな
   const on = g.make({ ...s, ties: true }, { rng: makeRng(77) });
   assert.equal(on.key, off.key);
   assert.ok(off.prompt.measures.flat().every((n) => !n.tied));
+});
+
+/** タイありの、いろいろな設定の問題 */
+function* tiedQuestions(per, ties = true) {
+  for (const s of [
+    ...['1', '2', '3', '4', '5', '6'].map((level) => ({ ...g.defaults, level })),
+    ...COMBOS.map((kinds) => ({ ...g.defaults, level: 'pick', kinds })),
+  ]) for (const time of ['2', '3', '4']) for (const rests of [true, false]) {
+    const rng = makeRng(33);
+    for (let i = 0; i < per; i++) yield g.make({ ...s, time, rests, measures: '4', ties }, { rng });
+  }
+}
+
+test('同じ種なら、型の並びとタイの場所は 2.7.0 と同じ', () => {
+  const sum = createHash('sha256');
+  for (const q of tiedQuestions(6)) sum.update(`${q.key}/${q.prompt.measures.flat().map((n) => (n.tied ? 1 : 0)).join('')}\n`);
+  assert.equal(sum.digest('hex').slice(0, 16), '71e301f5c1985bc3'); // カードの番号を足す前の版で作った値
+});
+
+test('タイのカードの番号：頭がつながれた型の音に付き、カードの叩く場所が、問題の中のその 2 つの型と一致する', () => {
+  let seen = 0;
+  for (const q of tiedQuestions(6)) {
+    // 譜面から、型の始まりの拍とつながれた頭を数え直す
+    const cells = [];
+    let pos = 0;
+    q.prompt.measures.forEach((m, mi) => m.forEach((n) => {
+      if (n.cellStart) cells.push({ id: n.cell, mi, from: pos, tied: !!n.tied });
+      pos += n.ticks;
+      cells.at(-1).to = pos;
+    }));
+    const inside = ({ from, to }) => q.onsets.filter((o) => o.beat * 12 > from - 1e-6 && o.beat * 12 < to - 1e-6);
+    const want = [];
+    cells.forEach((b, i) => {
+      if (!b.tied) return assert.ok(inside(b).every((o) => !('tie' in o)), 'つながれていない型に番号が付いている');
+      const a = cells[i - 1];
+      const id = `${a.id}~${a.mi === b.mi ? '' : '|'}${b.id}`;
+      want.push({ beat: b.from / 12, id });
+      assert.ok(inside(b).every((o) => o.tie === id), id);
+      const card = cardOf(id);
+      const got = [...inside(a), ...inside(b)].map((o) => o.beat - a.from / 12);
+      assert.equal(got.length, card.onsets.length, id);
+      got.forEach((beat, k) => assert.ok(Math.abs(beat - card.onsets[k].beat) < 1e-9, id));
+      seen++;
+    });
+    assert.deepEqual(q.ties, want);
+  }
+  assert.ok(seen > 1000);
+  for (const q of tiedQuestions(2, false)) assert.ok(!q.ties.length && q.onsets.every((o) => !('tie' in o)));
 });
 
 test('判定の幅に使う間隔は連符の型だけに付く（譜面でとなりの音までの近いほう）', () => {

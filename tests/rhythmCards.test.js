@@ -1,13 +1,28 @@
 // リズムのカード：型 1 つのカード・カードの選び方と回し方・流れと判定
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BEAT, CELLS, cardOf } from '../src/generators/rhythmPattern.js';
-import { missedCells, weakCells, cardDeck } from '../src/core/review.js';
-import { makeDrillLoop, BAR } from '../src/core/drillLoop.js';
+import { BEAT, CELLS, TIE_CARDS, cardOf, rhythmPattern, tieCardsFor } from '../src/generators/rhythmPattern.js';
+import { missedCells, tieNear, weakCells, cardDeck } from '../src/core/review.js';
+import { makeDrillLoop } from '../src/core/drillLoop.js';
+import { makeRhythmEngine, windowsFor, WINDOWS } from '../src/core/rhythmEngine.js';
+import { makeRng } from '../src/core/rng.js';
 import { makeTempo } from '../src/core/tempoMap.js';
 
 const CARDS = CELLS.map((c) => cardOf(c.id)).filter(Boolean);
+const TIES = TIE_CARDS.map(cardOf);
 const TEMPOS = [40, 80, 160];
+/** 3 回並べた譜面の真ん中の回で、叩く場所と間隔を数え直す。notes = [[長さ, 休符か, つながれているか]…] */
+function repeated(notes) {
+  const len = notes.reduce((s, [t]) => s + t, 0);
+  const heads = [];
+  let pos = -len;
+  for (let k = 0; k < 3; k++) for (const [ticks, rest, tied] of notes) {
+    heads.push({ pos, silent: rest || tied });
+    pos += ticks;
+  }
+  return heads.flatMap(({ pos: p, silent }, i) => (silent || p < 0 || p >= len ? []
+    : [{ beat: p / BEAT, gap: Math.min(p - heads[i - 1].pos, heads[i + 1].pos - p) / BEAT }]));
+}
 
 // ---------------- カード ----------------
 test('cardOf：全部の型で、長さ・叩く場所・となりの音までの間隔が、くり返した譜面と合う', () => {
@@ -23,17 +38,44 @@ test('cardOf：全部の型で、長さ・叩く場所・となりの音まで�
     assert.ok(card.beats === 1 || card.beats === 2, cell.id);
     assert.equal(card.label, cell.label);
     assert.deepEqual(card.notes.map((n) => [n.ticks, n.rest]), cell.notes);
-    // 3 回並べた譜面の真ん中の回で、叩く場所と間隔を数え直す
-    const heads = [];
-    let pos = -len;
-    for (let k = 0; k < 3; k++) for (const [ticks, rest] of cell.notes) {
-      heads.push({ pos, rest });
-      pos += ticks;
-    }
-    const want = heads.flatMap(({ pos: p, rest }, i) => (rest || p < 0 || p >= len ? []
-      : [{ beat: p / BEAT, gap: Math.min(p - heads[i - 1].pos, heads[i + 1].pos - p) / BEAT }]));
-    assert.deepEqual(card.onsets, want, cell.id);
+    assert.equal(card.bar, 4);
+    assert.equal(card.barline, undefined);
+    assert.deepEqual(card.onsets, repeated(cell.notes), cell.id);
   }
+});
+
+test('cardOf（タイ）：全部の組で、作れない条件・長さ・1 小節の拍・小節線・叩く場所と間隔が合う', () => {
+  let made = 0;
+  for (const a of CELLS) for (const b of CELLS) for (const bar of ['', '|']) {
+    const id = `${a.id}~${bar}${b.id}`;
+    const card = cardOf(id);
+    if (a.notes.at(-1)[1] || b.notes[0][1] || (a.notes.length === 1 && b.notes.length === 1)) {
+      assert.equal(card, null, id);
+      continue;
+    }
+    made++;
+    const written = [...a.notes, ...b.notes].map(([t, rest], i) => [t, rest, i === a.notes.length]);
+    const front = a.notes.reduce((s, [t]) => s + t, 0) / BEAT;
+    const beats = written.reduce((s, [t]) => s + t, 0) / BEAT;
+    assert.equal(card.id, id);
+    assert.equal(card.beats, beats, id);
+    assert.ok(beats >= 2 && beats <= 4, id);
+    assert.equal(card.bar, beats === 3 ? 3 : 4, id);
+    assert.equal(card.barline, bar ? front : undefined, id);
+    assert.deepEqual(card.notes.map((n) => [n.ticks, n.rest, !!n.tied]), written, id);
+    assert.deepEqual(card.onsets, repeated(written), id);
+    assert.equal(card.label, `タイ：${a.label} → ${b.label}${bar ? '（小節をまたぐ）' : ''}`);
+  }
+  assert.ok(made > 400);
+  assert.ok(TIES.every(Boolean), '始める前の画面のカードに、作れないものがある');
+  for (const id of ['e2~', '~e2', 'e2~zzz', 'zzz~|e2', 'e2~e2~e2', 'e2|e2', 'e2~||e2', 'e2~|']) assert.equal(cardOf(id), null, id);
+});
+
+test('tieCardsFor：前後の型がどちらも設定にあるものだけ。多ければ難しいほうから 8 枚を、やさしい順のまま', () => {
+  assert.deepEqual(tieCardsFor(['q', 'h']), []);
+  assert.deepEqual(tieCardsFor(['q', 'e2']), ['q~e2', 'e2~q', 'e2~e2', 'e2~|q', 'q~|e2', 'e2~|e2']);
+  assert.deepEqual(tieCardsFor(['t3', 'e2']), ['e2~e2', 'e2~|e2', 't3~t3', 't3~|t3']);
+  assert.deepEqual(tieCardsFor(CELLS.map((c) => c.id)), TIE_CARDS.slice(-8));
 });
 
 test('cardOf：休符だけの型と、知らない id は null', () => {
@@ -47,6 +89,61 @@ test('missedCells：Miss のあった型だけを、Miss の割合の高い順�
   assert.deepEqual(missedCells(log), ['t3', 's4', 'e2']);
   assert.deepEqual(missedCells([{ cell: 'q', grade: 'good' }]), []);
   assert.deepEqual(missedCells([]), []);
+});
+
+test('missedCells：頭がつながれた型の Miss と、つながれた先を叩いた空振りは、タイのカードに数える', () => {
+  const log = [{ cell: 'e2', grade: 'good' }, { cell: 'e2', tie: 'e2~e2', grade: 'miss' }, { cell: 'q', grade: 'miss' }, { cell: 'q', grade: 'good' }];
+  assert.deepEqual(missedCells(log), ['e2~e2', 'q']);
+  assert.deepEqual(missedCells([{ cell: 'e2', grade: 'good' }], ['e2~|q']), ['e2~|q']);
+});
+
+/** リズム練習（modes/tap.js）と同じ決まりで 1 問を叩き、結果に出るカードを返す */
+function practice(q, bpm, taps) {
+  const tempo = makeTempo(bpm, 10);
+  const eng = makeRhythmEngine({ windows: WINDOWS });
+  for (const o of q.onsets) {
+    const n = eng.add({ answer: 'tap', cell: o.cell, tie: o.tie }, tempo.time(o.beat));
+    if (o.gap) n.windows = windowsFor((o.gap * 60) / bpm);
+  }
+  const log = [];
+  const slips = [];
+  const put = (r) => log.push({ cell: r.note.item.cell, tie: r.note.item.tie, grade: r.grade });
+  for (const t of taps.map(tempo.time).sort((a, b) => a - b)) {
+    eng.sweep(t).forEach(put);
+    const r = eng.press('tap', t);
+    if (r) put(r);
+    else slips.push(tieNear(q.ties, t, tempo.time, WINDOWS.good));
+  }
+  eng.sweep(Infinity).forEach(put);
+  return missedCells(log, slips.filter(Boolean));
+}
+
+test('結果への数え方：つながれた先を叩いても、タイの後ろの音を外しても、そのタイのカードが入る', () => {
+  const rng = makeRng(5);
+  let [hitTie, missAfter] = [0, 0];
+  for (let i = 0; i < 400; i++) {
+    const q = rhythmPattern.make({ ...rhythmPattern.defaults, level: String(2 + (i % 5)), measures: '4', ties: true }, { rng });
+    const beats = q.onsets.map((o) => o.beat);
+    for (const bpm of [40, 80]) assert.deepEqual(practice(q, bpm, beats), [], '正しく叩いたのに Miss がある');
+    for (const { beat, id } of q.ties) {
+      hitTie++;
+      assert.ok(practice(q, 60, [...beats, beat]).includes(id), `${id} の先を叩いた`);
+      const after = q.onsets.find((o) => o.tie === id && o.beat > beat && o.beat < beat + 2);
+      if (!after) continue;
+      missAfter++;
+      assert.ok(practice(q, 60, beats.filter((b) => b !== after.beat)).includes(id), `${id} の後ろを外した`);
+    }
+  }
+  assert.ok(hitTie > 200 && missAfter > 150, `${hitTie} ${missAfter}`);
+});
+
+test('tieNear：幅の中で、いちばん近いつながれた音だけ', () => {
+  const ties = [{ beat: 1, id: 'a' }, { beat: 1.2, id: 'b' }];
+  const time = (b) => b;
+  assert.equal(tieNear(ties, 1.14, time, 0.16), 'b');
+  assert.equal(tieNear(ties, 0.9, time, 0.16), 'a');
+  assert.equal(tieNear(ties, 0.8, time, 0.16), null);
+  assert.equal(tieNear([], 1, time, 0.16), null);
 });
 
 test('weakCells：正解が 9 割に届かない型を苦手な順に。もう無い型は、枚数にも数えない', () => {
@@ -97,7 +194,7 @@ function play(card, bpm, { taps, kind = 'tap', listen = () => false, bars = 3, a
   const queue = [...(taps?.(tempo) ?? [])].sort((a, b) => a - b);
   const todo = [...at];
   const [done, cues, presses] = [[], [], []];
-  for (let t = T0 - 0.25; tempo.beat(t) < bars * BAR + 0.9; t += 0.01) {
+  for (let t = T0 - 0.25; tempo.beat(t) < bars * card.bar + 0.9; t += 0.01) {
     cues.push(...loop.plan(t));
     while (todo.length && tempo.beat(t) >= todo[0][0]) todo.shift()[1]({ loop, t, queue, tempo });
     while (queue.length && queue[0] <= t) presses.push(loop.press(queue.shift()));
@@ -106,10 +203,10 @@ function play(card, bpm, { taps, kind = 'tap', listen = () => false, bars = 3, a
   return { done: done.map((d) => d.ok), kinds: loop.bars.map((b) => b.kind), cues, presses, loop, tempo };
 }
 /** 小節 bar の、型どおりの拍 */
-const beatsOf = (card, bar) => Array.from({ length: BAR / card.beats }, (_, rep) => card.onsets.map((o) => bar * BAR + rep * card.beats + o.beat)).flat();
+const beatsOf = (card, bar) => Array.from({ length: card.bar / card.beats }, (_, rep) => card.onsets.map((o) => bar * card.bar + rep * card.beats + o.beat)).flat();
 const exact = (card, ...bars) => (tempo) => bars.flatMap((b) => beatsOf(card, b)).map(tempo.time);
 const each = (fn) => {
-  for (const card of CARDS) for (const bpm of TEMPOS) fn(card, bpm, `${card.id} ♩=${bpm}`);
+  for (const card of [...CARDS, ...TIES]) for (const bpm of TEMPOS) fn(card, bpm, `${card.id} ♩=${bpm}`);
 };
 
 test('流れ：聴くはお手本だけ。叩くは 数え → お手本 → あなたの番 …、お手本なしは 数え → あなたの番 …', () => {
@@ -120,6 +217,34 @@ test('流れ：聴くはお手本だけ。叩くは 数え → お手本 → あ
   const { cues } = play(card, 80, { listen: () => true, bars: 2 });
   assert.deepEqual(cues.filter((c) => c.type === 'clap' && c.b < 8).map((c) => c.b), beatsOf(card, 1));
   assert.deepEqual(cues.filter((c) => c.type === 'click' && c.accent).slice(0, 3).map((c) => c.b), [0, 4, 8]);
+});
+
+test('流れ：3 拍のカードは数えも小節も 3 拍。小節をまたぐカードは、小節線のすぐあとの拍が強い', () => {
+  const clicks = (id) => {
+    const card = cardOf(id);
+    const { cues, kinds } = play(card, 80, { listen: () => true, bars: 3 });
+    assert.deepEqual(kinds.slice(0, 3), ['count', 'demo', 'you'], id);
+    assert.deepEqual(cues.filter((c) => c.type === 'clap' && c.b < 2 * card.bar).map((c) => c.b), beatsOf(card, 1), id);
+    const all = cues.filter((c) => c.type === 'click').slice(0, 3 * card.bar);
+    assert.deepEqual(all.map((c) => c.b), all.map((_, i) => i), id);
+    const bars = [0, 1, 2].map((i) => all.slice(i * card.bar, (i + 1) * card.bar).map((c) => (c.accent ? '強' : '弱')).join(''));
+    assert.ok(bars.every((b) => b === bars[0]), `${id} 数え・お手本・自分の番で強い音の場所が違う`);
+    return bars[0];
+  };
+  const want = {
+    'e2~e2': '強弱弱弱', 'e2~|e2': '弱強弱強', 'qde~e2': '強弱弱', 'qde~|e2': '弱弱強', 'h~|e2': '弱弱強', 'q~|sync': '弱強弱', 'tq3~|tq3': '弱弱強弱', 'tq3~tq3': '強弱弱弱',
+  };
+  for (const [id, s] of Object.entries(want)) assert.equal(clicks(id), s, id);
+});
+
+test('タイのつながれた先を叩くと「できた」にならない。次の番には響かない', () => {
+  for (const card of TIES) for (const bpm of TEMPOS) {
+    const front = card.notes.slice(0, card.notes.findIndex((n) => n.tied)).reduce((s, n) => s + n.ticks, 0) / BEAT;
+    for (let rep = 0; rep < card.bar / card.beats; rep++) {
+      const { done } = play(card, bpm, { taps: (tempo) => [card.bar + rep * card.beats + front, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
+      assert.deepEqual(done, [false, true], `${card.id} ♩=${bpm} ${rep}`);
+    }
+  }
 });
 
 test('時刻どおりに叩けば、どの型もどのテンポでも必ず「できた」', () => {
@@ -142,7 +267,7 @@ test('1 音抜くと「できた」にならない（どの音でも）。次の
 test('1 音多いと「できた」にならない。細かい型でも、次の番の 1 つめに数えられない', () => {
   each((card, bpm, name) => {
     const [a, b = card.beats + card.onsets[0].beat] = card.onsets.map((o) => o.beat);
-    const { done } = play(card, bpm, { taps: (tempo) => [BAR + (a + b) / 2, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
+    const { done } = play(card, bpm, { taps: (tempo) => [card.bar + (a + b) / 2, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
     assert.deepEqual(done, [false, true], name);
   });
 });
@@ -157,7 +282,7 @@ test('休符で叩くと「できた」にならない', () => {
     }
     const card = cardOf(cell.id);
     for (const bpm of TEMPOS) {
-      const { done } = play(card, bpm, { taps: (tempo) => [BAR + rest, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
+      const { done } = play(card, bpm, { taps: (tempo) => [card.bar + rest, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
       assert.deepEqual(done, [false, true], `${cell.id} ♩=${bpm}`);
     }
   }
@@ -166,7 +291,7 @@ test('休符で叩くと「できた」にならない', () => {
 test('3連符を八分や十六分の位置で叩くと「できた」にならない', () => {
   const off = (id, beats, tempos) => {
     for (const bpm of tempos) {
-      const taps = (tempo) => [0, 1, 2, 3].flatMap((b) => beats.map((x) => tempo.time(BAR + b + x)));
+      const taps = (tempo) => [0, 1, 2, 3].flatMap((b) => beats.map((x) => tempo.time(4 + b + x)));
       assert.deepEqual(play(cardOf(id), bpm, { bars: 2, taps }).done.slice(0, 1), [false], `${id} ♩=${bpm} ${beats}`);
     }
   };

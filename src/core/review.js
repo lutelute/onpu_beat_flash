@@ -34,14 +34,24 @@ export function reviewDeck(questions) {
 }
 
 // ---- リズムのカード（modes/rhythmCards.js） ----
-/** その回で Miss のあった型を、Miss の割合の高い順に。log = [{ cell, grade }] */
-export function missedCells(log) {
+/** 空振りした時刻 t の近く（within 秒以内）で、いちばん近い「つながれた先の音」のカードの番号。ties = [{ beat, id }]、time = 拍 → 秒 */
+export function tieNear(ties, t, time, within) {
+  const [near] = ties.map(({ beat, id }) => ({ id, d: Math.abs(time(beat) - t) })).filter(({ d }) => d <= within).sort((a, b) => a.d - b.d);
+  return near?.id ?? null;
+}
+
+/**
+ * その回で Miss のあったカードを、Miss の割合の高い順に。log = [{ cell, grade, tie }]
+ * 頭がつながれた型の音（tie あり）は、型でなくタイのカードに数える。slips = つながれた先の音を叩いてしまったカードの番号
+ */
+export function missedCells(log, slips = []) {
   const by = new Map();
-  for (const { cell, grade } of log) {
-    const c = by.get(cell) ?? { n: 0, miss: 0 };
+  for (const { cell, tie, grade } of [...log, ...slips.map((tie) => ({ tie, grade: 'miss' }))]) {
+    const id = tie ?? cell;
+    const c = by.get(id) ?? { n: 0, miss: 0 };
     c.n++;
     if (grade === 'miss') c.miss++;
-    by.set(cell, c);
+    by.set(id, c);
   }
   return [...by].filter(([, c]) => c.miss).sort(([, a], [, b]) => b.miss / b.n - a.miss / a.n || b.miss - a.miss).map(([id]) => id);
 }

@@ -1,9 +1,10 @@
 // リズムのカード：できなかった型を 1 枚ずつ、聴いて、続けて叩けるまでくり返す
 // リズム練習の結果（その回で Miss のあった型）と、始める前の画面（これまでの苦手な型・いまの設定の型）から開く
-// カード 1 枚 = 型 1 つ（1 拍。シンコペーションや 2拍3連のように 2 拍で 1 つの型は 2 拍）。流れと判定は core/drillLoop.js
+// カード 1 枚 = 型 1 つ（1 拍。シンコペーションや 2拍3連のように 2 拍で 1 つの型は 2 拍）か、タイでつながった 2 つの型（2〜4 拍）
+// 流れと判定は core/drillLoop.js
 // 復習なので、成績・自己ベストには入れない
 import { h, onControl, typingInField } from '../ui/dom.js';
-import { makeDrillLoop, BAR } from '../core/drillLoop.js';
+import { makeDrillLoop } from '../core/drillLoop.js';
 import { cardDeck } from '../core/review.js';
 import { makeTempo } from '../core/tempoMap.js';
 import { globalSettings } from '../core/store.js';
@@ -20,11 +21,11 @@ import { AHEAD, BPM, GRADE_COLOR, GRADE_LABEL } from './tapCommon.js';
 const NEED = 3; // 続けてこの回数できたら、次のカードへ
 const SLOW_AFTER = 3; // 続けてこの回数できなかったら、ゆっくりにするようすすめる
 
-const scoreOf = (box, card) => renderRhythm(box, { beats: card.beats, measures: [card.notes] }, 1, { card: true });
+const scoreOf = (box, card) => renderRhythm(box, { beats: card.beats, measures: [card.notes], barline: card.barline }, 1, { card: true });
 
 /**
  * @param o.root, o.life  画面とその寿命
- * @param o.sets   [{ id, label, ids: [型の id] }]  カードの組。2 つ以上なら上で切り替えられる
+ * @param o.sets   [{ id, label, ids: [カードの id（cardOf）] }]  カードの組。2 つ以上なら上で切り替えられる
  * @param o.ms     リズム練習の遊び方の設定（はじめのテンポ・パッド・タイミングの調整に使う。書き戻さない）
  * @param o.back   () => void  もとの画面へ
  */
@@ -120,7 +121,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
     fails = 0;
     name.textContent = card.label;
     view = scoreOf(score, card);
-    reps.replaceChildren(...Array.from({ length: BAR / card.beats }, () => h('i')));
+    reps.replaceChildren(...Array.from({ length: card.bar / card.beats }, () => h('i')));
     strip.children[i].scrollIntoView({ block: 'nearest', inline: 'center' });
     draw();
   }
@@ -198,11 +199,11 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
     const text = what === 'count' ? '数えて…'
       : what === 'you' ? 'あなたの番'
         : me.kind === 'listen' ? 'お手本（合わせて叩いてもよい）'
-          : inBar >= BAR - 1 ? '次、あなたの番' : 'お手本';
+          : inBar >= card.bar - 1 ? '次、あなたの番' : 'お手本';
     if (status.textContent !== text) status.textContent = text;
     status.className = `tap-status${what === 'you' || text.startsWith('次') ? ' you' : ''}`;
     stage.classList.toggle('you', what === 'you');
-    const left = what === 'count' ? Math.min(BAR, Math.ceil(BAR - (index < 0 ? 0 : inBar))) : 0;
+    const left = what === 'count' ? Math.min(card.bar, Math.ceil(card.bar - (index < 0 ? 0 : inBar))) : 0;
     count.textContent = left ? String(left) : '';
     count.className = left ? 'overlay show soft' : 'overlay';
     const on = what !== 'count' && index >= 0;

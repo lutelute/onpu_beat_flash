@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { SONGS, planSong } from '../../src/core/songs.js';
 import { SPEEDS } from '../../src/core/battleEngine.js';
 import { isGrowthRecord } from '../../src/core/growth.js';
-import { rhythmPattern } from '../../src/generators/rhythmPattern.js';
+import { cardOf, rhythmPattern } from '../../src/generators/rhythmPattern.js';
 import { makeRng } from '../../src/core/rng.js';
 
 const CHROME = process.env.CHROME || [
@@ -578,6 +578,48 @@ await scenario('リズムのカード：Miss のあった型を、結果から�
   expect(JSON.stringify(after.stats) === JSON.stringify(before.stats), 'カードの練習が成績に入っている');
   expect(JSON.stringify(after.records) === JSON.stringify(before.records), 'カードの練習が自己ベストに入っている');
   expect(JSON.stringify(after.mode) === JSON.stringify(before.mode), 'カードの練習で設定が変わっている');
+});
+
+await scenario('リズムのカード（タイ）：始める前の画面から開けて、またぐカードには小節線がある。タイのある問題を外すと、結果のカードにタイのカードが入る', async () => {
+  // 始める前の画面から（「タイでつなぐ」はオフのまま）
+  await open('#/game/tap', base({ gen: { rhythmPattern: { level: '2', time: '4', measures: '2', rests: true, ties: false, weak: false } } }));
+  await page.click('.practice-open');
+  await page.waitForSelector('[data-set="tie"]');
+  await page.click('[data-set="tie"]');
+  await page.waitForSelector('.rc-stage .vf-stavetie');
+  const cards = await count('.rc-mini');
+  expect(cards === 7, `タイのカードの数 ${cards}`);
+  let across = 0;
+  for (let i = 0; i < cards; i++) {
+    await page.$$eval('.rc-mini', (es, k) => es[k].click(), i);
+    const crossing = (await text('.rc-name')).includes('（小節をまたぐ）');
+    across += crossing;
+    expect((await count('.rc-stage .vf-stavetie')) === 1, `${i + 1} 枚めの譜面にタイが無い`);
+    expect((await count('.rc-stage .vf-barnote')) === (crossing ? 1 : 0), `${i + 1} 枚めの小節線の数`);
+    const xs = await page.$$eval('.rc-stage .vf-stavenote, .rc-stage .vf-barnote', (es) => es.map((e) => e.getBoundingClientRect().left));
+    expect(xs.every((x, k) => !k || x > xs[k - 1]), `${i + 1} 枚めの音符と小節線が、左から順に並んでいない ${xs}`);
+  }
+  expect(across === 4, `小節をまたぐカードの数 ${across}`);
+
+  // 1 問めに、小節をまたぐタイ（後ろに叩く音があるもの）がある種を選び、何も叩かずに終える
+  const gs = { level: '2', kinds: ['q'], time: '2', measures: '2', rests: false, ties: true, weak: false };
+  let seed = 1000;
+  let id;
+  do id = rhythmPattern.make(gs, { rng: makeRng(++seed) }).onsets.find((o) => o.tie?.includes('~|'))?.tie;
+  while (!id);
+  const link = Buffer.from(JSON.stringify({ g: gs, m: { bpm: 160, count: 'n4', listen: false, metronome: true, offset: 0 }, seed })).toString('base64url');
+  await open('#/', base());
+  await page.evaluate((h) => { location.hash = h; }, `#/game/tap?s=${link}`);
+  await page.waitForSelector('.practice-open');
+  await start();
+  expect(await waitFor(async () => (await text('.runbar .progress')) === '2 / 4', 20000), '2 問めへ進まない');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.review-start');
+  await page.click('.review-start');
+  await page.waitForSelector('.rc-stage svg');
+  const labels = await page.$$eval('.rc-mini', (es) => es.map((e) => e.getAttribute('aria-label')));
+  const names = [await text('.rc-name'), ...labels];
+  expect(names.includes(cardOf(id).label), `結果のカードに ${id} が無い ${names}`);
 });
 
 await scenario('リズムのカード：横向き・小さいスマホでも、1 画面に収まって重ならない', async () => {

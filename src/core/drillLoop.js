@@ -1,12 +1,10 @@
 // リズムのカードの流れと判定（画面にも音にも触らない。時刻を渡して使う）
-//   型 1 つを 4 拍の小節いっぱいにくり返し、止めるまで小節をつないでいく
+//   カードを 1 小節（4 拍。3 拍のカードは 3 拍）いっぱいにくり返し、止めるまで小節をつないでいく
 //     聴く … お手本 → お手本 → …
 //     叩く … 数え → お手本 → あなたの番 → お手本 → …（お手本なしなら、数え → あなたの番 → あなたの番 → …）
 //   次の小節を何にするかは 1 拍前に決めるので、お手本のあり・なしは途中で変えられる
+//   小節をまたぐタイのカードは、譜面の小節線の前から入る。クリックの強い音は、小節の頭でなく小節線のすぐあとの拍に置く
 import { makeRhythmEngine, windowsFor, WINDOWS } from './rhythmEngine.js';
-
-/** 1 小節の拍 */
-export const BAR = 4;
 
 /**
  * @param o.card    cardOf の戻り値（generators/rhythmPattern.js）
@@ -18,7 +16,9 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo }) {
   // { kind: 'count' | 'demo' | 'you', reps: [{ left: まだの音の数, bad: Miss か空振りがあったか }], eng: その小節の判定（自分の番だけ）, closed }
   // 判定は小節ごとに分ける（1 音多く叩いた回の終わりの音が、次の回の 1 つめに数えられないように）
   const bars = [];
-  const turns = BAR / card.beats; // 1 小節に型が入る数
+  const BAR = card.bar; // 1 小節の拍
+  const turns = BAR / card.beats; // 1 小節にカードが入る数
+  const strong = (b) => (card.barline ? b % card.beats === card.barline : b === 0); // 小節の中の b 拍めは強いクリックか
 
   // カードは成績に入れないので、連符でない型も、となりの音までの間隔で判定の幅を狭める
   const windowsAt = (beat, gap) => windowsFor((gap * 60) / tempo.bpmAt(beat));
@@ -59,7 +59,7 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo }) {
         const what = nextKind();
         const eng = what === 'you' ? makeRhythmEngine({ windows: WINDOWS }) : null;
         bars.push({ kind: what, closed: false, eng, reps: Array.from({ length: turns }, () => ({ left: what === 'you' ? card.onsets.length : 0, bad: false })) });
-        for (let b = 0; b < BAR; b++) cues.push({ b: i * BAR + b, type: 'click', accent: b === 0 });
+        for (let b = 0; b < BAR; b++) cues.push({ b: i * BAR + b, type: 'click', accent: strong(b) });
         if (what === 'count') continue;
         for (let rep = 0; rep < turns; rep++) {
           card.onsets.forEach((o, k) => {

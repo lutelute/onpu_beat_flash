@@ -8,8 +8,8 @@ import { audioReady, audioNow, clickAt, clapAt, stopAll, sfx } from '../render/a
 import { COLOR } from '../render/staff.js';
 import { renderRhythm } from '../render/rhythmScore.js';
 import { makeRhythmEngine, windowsFor, WINDOWS } from '../core/rhythmEngine.js';
-import { PICK, cardOf } from '../generators/rhythmPattern.js';
-import { missedCells, weakCells } from '../core/review.js';
+import { PICK, cardOf, tieCardsFor } from '../generators/rhythmPattern.js';
+import { missedCells, tieNear, weakCells } from '../core/review.js';
 import { makeTempo } from '../core/tempoMap.js';
 import { easiest, spanText } from '../core/ladder.js';
 import { runTools } from '../ui/runTools.js';
@@ -82,10 +82,14 @@ export function mountTap(root, { game, gen, life, query }) {
         label: 'カードで反復練習',
         first: weak.length > 0,
         note: weak.length ? `苦手なリズム ${weak.length}枚　→` : '1拍ずつ、聴いて叩く　→',
-        open: () => cards([
-          { id: 'weak', label: '苦手', ids: weak },
-          { id: 'pool', label: 'いまの設定', ids: cardIds(gen.pool(gs).map((c) => c.key)) },
-        ].filter((s) => s.ids.length), setup),
+        open: () => {
+          const pool = gen.pool(gs).map((c) => c.key);
+          cards([
+            { id: 'weak', label: '苦手', ids: weak },
+            { id: 'pool', label: 'いまの設定', ids: cardIds(pool) },
+            { id: 'tie', label: 'タイ', ids: tieCardsFor(pool) },
+          ].filter((s) => s.ids.length), setup);
+        },
       },
     });
   }
@@ -102,7 +106,8 @@ export function mountTap(root, { game, gen, life, query }) {
     let rng = makeRng(seed);
     const offset = ms.offset / 1000;
     const total = COUNT[ms.count].n;
-    const log = []; // { cell, grade, dt, level }
+    const log = []; // { cell, tie, grade, dt, level }
+    const slips = []; // つながれた先の音を叩いた空振り（タイのカードの番号）。カードを選ぶのにだけ使う
     let changed = false; // 途中で難しさを変えたか（同じ問題をもう一度は出せない）
     let extra = 0;
     let ended = false;
@@ -173,6 +178,8 @@ export function mountTap(root, { game, gen, life, query }) {
       const r = eng.press('tap', now);
       if (!r) {
         extra++;
+        const slip = tieNear(cur.q.ties, now, (beat) => cur.tempo.time(cur.you + beat), WINDOWS.good);
+        if (slip) slips.push(slip);
         showPop('…', COLOR.mute);
         return;
       }
@@ -181,7 +188,7 @@ export function mountTap(root, { game, gen, life, query }) {
     function judged({ note, grade, dt }) {
       const n = cur.notes[note.item.i];
       if (n?.el) n.el.style.color = GRADE_COLOR[grade];
-      log.push({ cell: note.item.cell, grade, dt, level: cur.level });
+      log.push({ cell: note.item.cell, tie: note.item.tie, grade, dt, level: cur.level });
       const bpm = cur.tempo.bpmAt(note.beat);
       lo = Math.min(lo, bpm);
       hi = Math.max(hi, bpm);
@@ -212,7 +219,7 @@ export function mountTap(root, { game, gen, life, query }) {
       // あなたの番の判定
       eng = makeRhythmEngine({ windows: WINDOWS });
       q.onsets.forEach((o, i) => {
-        const n = eng.add({ answer: 'tap', i, cell: o.cell, gap: o.gap }, 0);
+        const n = eng.add({ answer: 'tap', i, cell: o.cell, tie: o.tie, gap: o.gap }, 0);
         n.beat = you + o.beat;
         place(n, tempo);
       });
@@ -268,7 +275,7 @@ export function mountTap(root, { game, gen, life, query }) {
       ended = true;
       stopAll();
       L.end();
-      result(seed, { log, extra, completed, weights, note, changed, lo: log.length ? lo : ms.bpm, hi: log.length ? hi : ms.bpm });
+      result(seed, { log, slips, extra, completed, weights, note, changed, lo: log.length ? lo : ms.bpm, hi: log.length ? hi : ms.bpm });
     }
 
     L.on(window, 'keydown', (e) => {
@@ -292,7 +299,7 @@ export function mountTap(root, { game, gen, life, query }) {
   }
 
   // ---------------- 結果 ----------------
-  function result(seed, { log, extra, completed, weights, note, changed, lo, hi }) {
+  function result(seed, { log, slips, extra, completed, weights, note, changed, lo, hi }) {
     const L = life.child();
     const g = globalSettings();
     const tally = { perfect: 0, great: 0, good: 0, miss: 0 };
@@ -334,7 +341,7 @@ export function mountTap(root, { game, gen, life, query }) {
             h('td', {}, b.ok ? `${b.dt / b.ok >= 0 ? '+' : ''}${Math.round((b.dt / b.ok) * 1000)}ms` : '—')))))))
       : null;
     const rec = getRecord(key);
-    const missed = cardIds(missedCells(log));
+    const missed = cardIds(missedCells(log, slips));
     const full = completed && tally.miss === 0 && n > 0;
     resultScreen({
       root, L, pass: full,

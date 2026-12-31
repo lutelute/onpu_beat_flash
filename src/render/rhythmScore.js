@@ -1,6 +1,6 @@
 // リズム譜を描く（線 1 本の打楽器譜。連桁は拍ごと）
 // 戻り値で、音符の要素（叩いた結果の色を付ける）と、拍 → 横の位置（流れる縦の線）を渡す
-import { BarlineType, Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice, Formatter, Beam, Dot, Fraction } from 'vexflow/bravura';
+import { BarlineType, BarNote, Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice, Formatter, Beam, Dot, Fraction } from 'vexflow/bravura';
 import { BEAT } from '../generators/rhythmPattern.js';
 
 const DUR = { 3: '16', 6: '8', 9: '8d', 12: 'q', 18: 'qd', 24: 'h', 36: 'hd', 48: 'w' };
@@ -10,6 +10,7 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 
 const BEAT_W = 64; // 1 拍の幅
 const NOTE_W = 17; // 1 拍に 5 つ以上入るときの、音符 1 つぶんの幅（6連符の音符の頭が重ならないように）
+const BARLINE_W = 20; // カードの中の小節線の幅
 const TSS_W = 80; // 3連符の頭だけ十六分：4 つでも間隔が揃わないので少し広く
 
 /** 小節を型ごとに分ける：[{ from, to（含まない）, tuplet }] */
@@ -44,13 +45,13 @@ function tupletBeams(sn, notes, { from, to }) {
 
 /**
  * @param {HTMLElement} container  ここに SVG を入れる
- * @param {{ beats:number, measures:Array }} pattern  生成器の prompt
+ * @param {{ beats:number, measures:Array, barline?:number }} pattern  生成器の prompt。barline = この拍の前に小節線を引く（小節をまたぐタイのカードだけ）
  * @param {number} perRow  1 段に並べる小節の数
- * @param {{ card?: boolean }} o  card = 型 1 つだけのカード（音部記号・拍子・小節線を付けない）
+ * @param {{ card?: boolean }} o  card = カード（音部記号・拍子・両端の小節線を付けない）
  * @returns {{ svg, notes:[{el, beat}], at(beat) → {x, y1, y2}, playhead }}  notes は叩く音だけ（休符とタイの先の音は入らない。生成器の onsets と同じ並び）
  */
-export function renderRhythm(container, { beats, measures }, perRow = 2, { card = false } = {}) {
-  const measureW = (card ? 40 : 60) + Math.max(...measures.map((m) => widthOf(m, beats)));
+export function renderRhythm(container, { beats, measures, barline = 0 }, perRow = 2, { card = false } = {}) {
+  const measureW = (card ? 40 : 60) + (barline ? BARLINE_W : 0) + Math.max(...measures.map((m) => widthOf(m, beats)));
   const clefW = card ? 0 : 34;
   const timeW = card ? 0 : 30;
   const rowH = 100;
@@ -97,7 +98,10 @@ export function renderRhythm(container, { beats, measures }, perRow = 2, { card 
         if (plain.length) beams.push(...Beam.generateBeams(plain, { groups: [new Fraction(1, 4)], stem_direction: 1 }));
         plain = [];
       };
+      let pos = 0;
+      const barAt = barline ? notes.findIndex((n) => (pos += n.ticks) > barline * BEAT) : -1; // 小節線のすぐあとの音符
       for (const c of cellsOf(notes)) {
+        if (c.from === barAt) flushPlain(); // 連桁は小節線をまたがない
         const own = sn.slice(c.from, c.to);
         if (!c.tuplet) {
           plain.push(...own);
@@ -111,7 +115,7 @@ export function renderRhythm(container, { beats, measures }, perRow = 2, { card 
         tuplets.push(new Tuplet(own, { num_notes: c.tuplet, notes_occupied: c.tuplet === 6 ? 4 : 2, ratioed: false, bracketed }));
       }
       flushPlain();
-      const voice = new Voice({ num_beats: beats, beat_value: 4 }).addTickables(sn);
+      const voice = new Voice({ num_beats: beats, beat_value: 4 }).addTickables(barAt < 0 ? sn : [...sn.slice(0, barAt), new BarNote(), ...sn.slice(barAt)]);
       new Formatter().joinVoices([voice]).format([voice], stave.getNoteEndX() - stave.getNoteStartX() - 12);
       voice.draw(ctx, stave);
       beams.forEach((b) => b.setContext(ctx).draw());
