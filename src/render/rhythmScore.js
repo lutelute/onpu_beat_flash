@@ -1,6 +1,6 @@
 // リズム譜を描く（線 1 本の打楽器譜。連桁は拍ごと）
 // 戻り値で、音符の要素（叩いた結果の色を付ける）と、拍 → 横の位置（流れる縦の線）を渡す
-import { Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice, Formatter, Beam, Dot, Fraction } from 'vexflow/bravura';
+import { BarlineType, Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice, Formatter, Beam, Dot, Fraction } from 'vexflow/bravura';
 import { BEAT } from '../generators/rhythmPattern.js';
 
 const DUR = { 3: '16', 6: '8', 9: '8d', 12: 'q', 18: 'qd', 24: 'h', 36: 'hd', 48: 'w' };
@@ -46,12 +46,13 @@ function tupletBeams(sn, notes, { from, to }) {
  * @param {HTMLElement} container  ここに SVG を入れる
  * @param {{ beats:number, measures:Array }} pattern  生成器の prompt
  * @param {number} perRow  1 段に並べる小節の数
+ * @param {{ card?: boolean }} o  card = 型 1 つだけのカード（音部記号・拍子・小節線を付けない）
  * @returns {{ svg, notes:[{el, beat}], at(beat) → {x, y1, y2}, playhead }}  notes は叩く音だけ（休符とタイの先の音は入らない。生成器の onsets と同じ並び）
  */
-export function renderRhythm(container, { beats, measures }, perRow = 2) {
-  const measureW = 60 + Math.max(...measures.map((m) => widthOf(m, beats)));
-  const clefW = 34;
-  const timeW = 30;
+export function renderRhythm(container, { beats, measures }, perRow = 2, { card = false } = {}) {
+  const measureW = (card ? 40 : 60) + Math.max(...measures.map((m) => widthOf(m, beats)));
+  const clefW = card ? 0 : 34;
+  const timeW = card ? 0 : 30;
   const rowH = 100;
   const rows = [];
   for (let i = 0; i < measures.length; i += perRow) rows.push(measures.slice(i, i + perRow).map((m, k) => [m, i + k]));
@@ -77,8 +78,9 @@ export function renderRhythm(container, { beats, measures }, perRow = 2) {
       const stave = new Stave(x, 6 + r * rowH, w);
       stave.setConfigForLines([0, 1, 2, 3, 4].map((i) => ({ visible: i === 2 })));
       stave.setStyle({ fillStyle: 'currentColor', strokeStyle: 'currentColor' });
-      if (k === 0) stave.addClef('percussion');
-      if (mi === 0) stave.addTimeSignature(`${beats}/4`);
+      if (card) stave.setBegBarType(BarlineType.NONE).setEndBarType(BarlineType.NONE);
+      if (k === 0 && !card) stave.addClef('percussion');
+      if (mi === 0 && !card) stave.addTimeSignature(`${beats}/4`);
       stave.setContext(ctx).draw();
 
       const sn = notes.map((n) => {

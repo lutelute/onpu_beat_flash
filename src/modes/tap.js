@@ -2,27 +2,25 @@
 // 1 問 = 1〜4 小節。数え（1 小節）→（お手本 → 数え）→ あなたの番。判定は譜読みリズムと同じ rhythmEngine
 // お手本のあり・なし・テンポ（ダイヤル）・難しさは、演奏しながら変えられる（ui/runTools.js）。時刻は拍で持ち、core/tempoMap.js で秒に直す
 import { h, typingInField } from '../ui/dom.js';
-import { onMidiInput, onMidiNote } from '../ui/midi.js';
-import { DRUMS, drumFor, EMPTY_PADS } from '../core/beatPads.js';
 import { makeRng, newSeed } from '../core/rng.js';
-import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
-import { audioReady, audioNow, clickAt, clapAt, drumAt, stopAll, sfx } from '../render/audio.js';
+import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord, statsOf } from '../core/store.js';
+import { audioReady, audioNow, clickAt, clapAt, stopAll, sfx } from '../render/audio.js';
 import { COLOR } from '../render/staff.js';
 import { renderRhythm } from '../render/rhythmScore.js';
 import { makeRhythmEngine, windowsFor, WINDOWS } from '../core/rhythmEngine.js';
-import { PICK } from '../generators/rhythmPattern.js';
+import { PICK, cardOf } from '../generators/rhythmPattern.js';
+import { missedCells, weakCells } from '../core/review.js';
 import { makeTempo } from '../core/tempoMap.js';
 import { easiest, spanText } from '../core/ladder.js';
 import { runTools } from '../ui/runTools.js';
+import { tapPads } from '../ui/tapPads.js';
 import { tempoText } from '../ui/tempoDial.js';
 import { laddersOf, liveSteps, setupScreen, shareButton, spaceOf, snapshotWeights, weightFn, phase, resultScreen, rateCell } from './common.js';
 import { readShared } from './share.js';
+import { rhythmCards } from './rhythmCards.js';
+import { AHEAD, BPM, GRADE_COLOR, GRADE_LABEL } from './tapCommon.js';
 
 const COUNT = { n4: { label: '4問', n: 4 }, n8: { label: '8問', n: 8 }, n16: { label: '16問', n: 16 }, endless: { label: 'エンドレス', n: Infinity } };
-const GRADE_COLOR = { perfect: COLOR.ok, great: COLOR.ok, good: COLOR.warn, miss: COLOR.ng };
-const BPM = { min: 40, max: 160, step: 4 };
-const AHEAD = 0.18; // 音はこの秒数だけ先まで予約する。テンポの変更は、予約した音のすぐあとから効く
-const GRADE_LABEL = { perfect: 'Perfect', great: 'Great', good: 'Good', miss: 'Miss' };
 
 const modeFields = () => [
   {
@@ -60,9 +58,14 @@ export function mountTap(root, { game, gen, life, query }) {
     return s;
   };
 
+  // カードで反復練習（rhythmCards.js）
+  const cardIds = (ids) => ids.filter((id) => cardOf(id)); // 叩く音のある型だけ
+  const cards = (sets, back) => rhythmCards({ root, life, sets, ms, back });
+
   setup();
 
   function setup() {
+    const weak = cardIds(weakCells(statsOf(spaceOf(gen, gs))));
     setupScreen({
       root, game, gen, modeFields: FIELDS, L: life.child(), modeTitle: '進め方', modeFirst: true, sharedSeed,
       get: () => ({ gs, ms }),
@@ -75,6 +78,14 @@ export function mountTap(root, { game, gen, life, query }) {
         return ms.count === 'endless' ? '' : `自己ベスト（この設定）: ${r == null ? 'まだ記録なし' : `${r}%`}`;
       },
       onStart: () => run(takeSeed()),
+      practice: {
+        label: 'カードで反復練習',
+        note: weak.length ? `苦手なリズム ${weak.length}枚　→` : '1拍ずつ、聴いて叩く　→',
+        open: () => cards([
+          { id: 'weak', label: '苦手', ids: weak },
+          { id: 'pool', label: 'いまの設定', ids: cardIds(gen.pool(gs).map((c) => c.key)) },
+        ].filter((s) => s.ids.length), setup),
+      },
     });
   }
 
@@ -107,13 +118,6 @@ export function mountTap(root, { game, gen, life, query }) {
     const stage = h('div', { class: 'stage tapstage' }, status, score);
     const count = h('div', { class: 'overlay' });
     const pop = h('div', { class: 'tap-pop', 'aria-live': 'polite' });
-    const tapBtn = h('button', { class: 'tapbtn', type: 'button', 'aria-label': '叩く' },
-      h('span', {}, 'ここを叩く'), h('kbd', {}, 'Space'));
-    const assignments = getSettings('mode', 'beatPads', EMPTY_PADS);
-    const drums = new Map(Object.entries(DRUMS).map(([id, label], i) => [
-      id, h('button', { type: 'button', class: 'beat-key', dataset: { drum: id } },
-        h('span', {}, label), h('kbd', {}, String(i + 1))),
-    ]));
     // 演奏しながら変えるもの：お手本のあり・なし、テンポ、難しさ
     const waiting = (margin = 0) => cur && cur.tempo.beat(clock()) < cur.you - margin; // まだ自分の番の前か
     const tools = runTools({ L, items: [
@@ -138,13 +142,12 @@ export function mountTap(root, { game, gen, life, query }) {
         else if (cur) showPop('次の問題から変わります', COLOR.mute);
       } }).map((it, i) => ({ ...it, main: i === 0, rank: () => (gs.level === PICK ? gen.pickRank(gs) : undefined) })),
     ] });
-    const pads = h('div', { class: 'beat-grid beat-live', role: 'group', 'aria-label': 'ビートパッド' }, [...drums.values()]);
     root.replaceChildren(
       h('div', { class: 'runbar' }, progress, tools.el, h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
       h('div', { class: 'pbar' }, h('span')),
       h('div', { class: 'stage-wrap' }, stage, count),
       pop,
-      ms.pads ? pads : tapBtn,
+      tapPads({ L, pads: ms.pads, sound, now: () => clock() - offset, onTap: tap }),
     );
     const perRow = root.clientWidth < 560 ? 1 : 2;
     // 開発中だけ、自動テストから判定を覗けるようにする
@@ -165,15 +168,8 @@ export function mountTap(root, { game, gen, life, query }) {
       pop.classList.add('go');
     };
 
-    function tap(drum = 'kick', value = 100, feedback = true) {
-      if (ended) return;
-      const now = clock() - offset;
-      const button = ms.pads ? drums.get(drum) : tapBtn;
-      button.classList.remove('hit');
-      void button.offsetWidth;
-      button.classList.add('hit');
-      if (ms.pads && sound && feedback) drumAt(drum, audioNow(), 0.4 + value / 210);
-      if (!eng || now < cur.tempo.time(cur.you) - WINDOWS.good) return;
+    function tap(now) {
+      if (ended || !eng || now < cur.tempo.time(cur.you) - WINDOWS.good) return;
       const r = eng.press('tap', now);
       if (!r) {
         extra++;
@@ -275,34 +271,11 @@ export function mountTap(root, { game, gen, life, query }) {
       result(seed, { log, extra, completed, weights, note, changed, lo: log.length ? lo : ms.bpm, hi: log.length ? hi : ms.bpm });
     }
 
-    for (const [drum, button] of ms.pads ? drums : [['kick', tapBtn]]) {
-      L.on(button, 'pointerdown', (e) => {
-        e.preventDefault();
-        tap(drum);
-      });
-      L.on(button, 'click', e => { if (e.detail === 0) tap(drum); });
-    }
     L.on(window, 'keydown', (e) => {
-      if (typingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'Escape') return finish(false);
-      // Space・Enter・文字のキーで叩く（Tab などは除く）
-      if (e.key === ' ' || e.key === 'Enter' || /^[a-z0-9]$/i.test(e.key)) {
-        e.preventDefault();
-        const focused = e.target?.dataset?.drum;
-        tap(Object.keys(DRUMS)[Number(e.key) - 1] ?? focused ?? 'kick');
-      }
+      if (e.key === 'Escape' && !typingInField(e) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) finish(false);
     });
     L.on(document, 'visibilitychange', () => {
       if (document.hidden) finish(false, '画面を離れたので止めました。');
-    });
-    onMidiNote(L, (_m, _sounding, hit) => {
-      if (hit) tap(drumFor(hit, assignments), hit.value);
-      else tap('kick', 100, false); // マイクで拾った音をスピーカーへ返さない
-    });
-    onMidiInput(L, hit => {
-      if (hit.type !== 'cc') return;
-      const drum = drumFor(hit, assignments);
-      if (drum) tap(drum, hit.value);
     });
 
     while (!ended && done < total) {
@@ -361,6 +334,7 @@ export function mountTap(root, { game, gen, life, query }) {
             h('td', {}, b.ok ? `${b.dt / b.ok >= 0 ? '+' : ''}${Math.round((b.dt / b.ok) * 1000)}ms` : '—')))))))
       : null;
     const rec = getRecord(key);
+    const missed = cardIds(missedCells(log));
     const full = completed && tally.miss === 0 && n > 0;
     resultScreen({
       root, L, pass: full,
@@ -377,6 +351,12 @@ export function mountTap(root, { game, gen, life, query }) {
       ],
       body: [note ? h('p', { class: 'notice' }, note) : null, table].filter(Boolean),
       primary: ['もう一度', () => run(newSeed())],
+      review: missed.length ? {
+        life,
+        label: `できなかったリズムをカードで練習（${missed.length}枚）`,
+        note: '聴く・叩く　→',
+        open: (back) => cards([{ id: 'missed', label: 'できなかったリズム', ids: missed }], back),
+      } : null,
       secondary: [changed ? null : ['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
       foot: [h('span', {}, crossed ? '途中で「自分で組み合わせる」と段をまたいだので、自己ベストには入りません' : `自己ベスト: ${rec == null ? '—' : `${rec}%`}`), shareButton(game, gs, ms, changed ? null : seed)],
     });

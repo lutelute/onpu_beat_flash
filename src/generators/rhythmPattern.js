@@ -39,6 +39,24 @@ export const CELLS = [
 ];
 const BY_ID = Object.fromEntries(CELLS.map((c) => [c.id, c]));
 const ticksOf = (c) => c.notes.reduce((s, [t]) => s + t, 0);
+/** 型を譜面の音符にする */
+const notesOf = (c) => c.notes.map(([ticks, rest], i) => ({ ticks, rest, cell: c.id, cellStart: i === 0, ...(c.tuplet && { tuplet: c.tuplet }) }));
+
+/**
+ * 型 1 つだけのカード（modes/rhythmCards.js）。くり返して叩くので、間隔 gap は前のくり返しの終わりの音からも数える
+ * @returns {{ id, label, beats: 1 か 2, notes, onsets: [{ beat, gap }] } | null}  叩く音の無い型（休符だけ）と、知らない id は null
+ */
+export function cardOf(id) {
+  const c = BY_ID[id];
+  if (!c || c.notes.every(([, rest]) => rest)) return null;
+  const onsets = [];
+  let pos = 0;
+  c.notes.forEach(([ticks, rest], i) => {
+    if (!rest) onsets.push({ beat: pos / BEAT, gap: Math.min(c.notes.at(i - 1)[0], ticks) / BEAT });
+    pos += ticks;
+  });
+  return { id, label: c.label, beats: pos / BEAT, notes: notesOf(c), onsets };
+}
 
 const LEVELS = {
   1: '四分と二分',
@@ -154,11 +172,7 @@ export const rhythmPattern = {
         const pickFrom = cands.length ? cands : fit;
         // 入る型が無いとき（2拍3連だけを選んだ 3/4 の残り 1 拍など）は四分音符で埋める
         const c = pickFrom.length ? rng.weighted(pickFrom, (x) => x.w * (s.weak && weight ? weight(x.key) : 1)) : BY_ID.q;
-        let first = true;
-        for (const [t, rest] of c.notes) {
-          notes.push({ ticks: t, rest, cell: c.id, cellStart: first, ...(c.tuplet && { tuplet: c.tuplet }) });
-          first = false;
-        }
+        notes.push(...notesOf(c));
         cellsUsed.push(c.id);
         left -= ticksOf(c);
       }
