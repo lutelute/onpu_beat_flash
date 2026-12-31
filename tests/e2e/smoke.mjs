@@ -51,7 +51,7 @@ const page = await browser.newPage();
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 // 偽の MIDI 鍵盤（Web MIDI の代わり）。window.__midi.plug(名前) でつなぎ、send(番号) で鍵盤を押したことにする
 await page.evaluateOnNewDocument(() => {
-  window.__ONPU_E2E__ = true; // オトバトルの中を見られるようにする（window.__battle）
+  window.__ONPU_E2E__ = true; // オトバトルの中を見られるようにする（window.__battle）。リズムのカードは window.__cards
   const inputs = new Map();
   const fake = {
     access: null,
@@ -526,6 +526,87 @@ const toolText = (id) => text(`.runbar [data-tool="${id}"] b`);
 const saved = async () => { await sleep(300); return page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY); };
 const DOWN = 0;
 const UP = 1;
+
+await scenario('リズムのカード：Miss のあった型を、結果から開いて 聴く・叩く。1 枚クリアで次へ進み、もどると元の結果。成績と自己ベストは変わらない', async () => {
+  // 1 問めに型が 2 つ以上ある種を選んで、共有のリンクで開く
+  const gs = { level: '2', kinds: ['q'], time: '4', measures: '1', rests: false, ties: false, weak: false };
+  let seed = 1000;
+  while (rhythmPattern.make(gs, { rng: makeRng(++seed) }).cells.length < 2);
+  const link = Buffer.from(JSON.stringify({ g: gs, m: { bpm: 160, count: 'n4', listen: true, metronome: true, offset: 0 }, seed })).toString('base64url');
+  await open('#/', base());
+  await page.evaluate((h) => { location.hash = h; }, `#/game/tap?s=${link}`);
+  await page.waitForSelector('.practice-open');
+  await start();
+  expect(await waitFor(async () => (await text('.runbar .progress')) === '2 / 4', 20000), '2 問めへ進まない');
+  await page.keyboard.press('Escape');
+  expect(await waitFor(async () => (await text('.review-start b'))?.startsWith('できなかったリズムをカードで練習'), 3000), '結果にカードのボタンが無い');
+  const hero = await text('.result-hero');
+  const before = await saved();
+  expect(Object.values(before.stats['rhythm-cell']).some((s) => s.ok < s.n), 'Miss が記録されていない');
+
+  await page.click('.review-start');
+  await page.waitForSelector('.rc-stage svg');
+  const cards = await count('.rc-mini');
+  expect(cards >= 2, `カードの数 ${cards}`);
+  await page.click('[data-go="listen"]');
+  expect(await waitFor(async () => (await text('.tap-status')).startsWith('お手本'), 3000), 'お手本が鳴らない');
+  // カードの流れを覗いて、音符の時刻ちょうどに Space を押す
+  await page.evaluate(() => {
+    const hit = new Set();
+    const id = setInterval(() => {
+      if (!document.querySelector('.rc-stage')) return clearInterval(id);
+      const { live, clock, offset } = window.__cards;
+      for (const n of live?.loop.bars.flatMap((b) => b.eng?.notes ?? []) ?? []) {
+        if (hit.has(n) || n.judged || clock() - offset < n.t) continue;
+        hit.add(n);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+      }
+    }, 4);
+  });
+  const first = await page.evaluate(() => window.__cards.id);
+  await page.click('[data-go="tap"]');
+  expect(await waitFor(async () => (await text('.tap-status')) === '数えて…', 2000), '数えが始まらない');
+  expect(await waitFor(async () => (await count('.rc-stage.you')) === 1, 8000), '自分の番が来ない');
+  expect(await waitFor(async () => (await text('.runbar .progress')) === `できた 1 / ${cards}枚`, 25000), '時刻どおりに叩いてもクリアしない');
+  expect((await count('.rc-mini.done')) === 1, 'できた札に印が付かない');
+  expect(await waitFor(() => page.evaluate((id) => window.__cards.id !== id && window.__cards.live?.kind === 'tap', first), 4000), '次のカードが自動で始まらない');
+  await page.keyboard.press('Escape');
+  expect(await waitFor(async () => ((await text('.result-hero')) ?? '').includes('カード練習の結果'), 3000), 'カードの結果が出ない');
+  await page.$$eval('.result-actions .btn', (es) => es.find((e) => e.textContent.startsWith('もどる')).click());
+  expect(await waitFor(async () => (await text('.result-hero')) === hero, 3000), '元の結果に戻らない');
+  const after = await saved();
+  expect(JSON.stringify(after.stats) === JSON.stringify(before.stats), 'カードの練習が成績に入っている');
+  expect(JSON.stringify(after.records) === JSON.stringify(before.records), 'カードの練習が自己ベストに入っている');
+  expect(JSON.stringify(after.mode) === JSON.stringify(before.mode), 'カードの練習で設定が変わっている');
+});
+
+await scenario('リズムのカード：横向き・小さいスマホでも、1 画面に収まって重ならない', async () => {
+  try {
+    const miss = (n, ok) => ({ n, ok, ms: 0, msN: 0, conf: {} });
+    for (const [width, height] of [[844, 390], [375, 667], [400, 860]]) {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await open('#/game/tap', base({ stats: { 'rhythm-cell': { sync: miss(9, 1), t3: miss(9, 3), s6: miss(9, 5) } } }));
+      await page.click('.practice-open');
+      await page.waitForSelector('.rc-stage svg');
+      await sleep(200);
+      const m = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll('.runbar, .rc-sets, .rc-strip, .rc-stage, .rc-controls, .beat-live')]
+          .filter((e) => e.getClientRects().length).map((e) => [e.className, e.getBoundingClientRect()]);
+        const over = [];
+        boxes.forEach(([a, r], i) => boxes.slice(i + 1).forEach(([b, s]) => {
+          if (Math.min(r.right, s.right) - Math.max(r.left, s.left) > 1 && Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top) > 1) over.push(`${a} と ${b}`);
+        }));
+        const out = boxes.filter(([c, r]) => r.top < -1 || r.bottom > innerHeight + 1 || (c !== 'rc-strip' && (r.left < -1 || r.right > innerWidth + 1))).map(([c]) => c);
+        const go = [...document.querySelectorAll('.rc-go')].map((e) => Math.round(e.getBoundingClientRect().width));
+        return { over, out, go, boxes: boxes.length };
+      });
+      expect(m.boxes >= 5 && !m.over.length && !m.out.length, `${width}×${height} ${JSON.stringify(m)}`);
+      expect(Math.abs(m.go[0] - m.go[1]) <= 1, `「聴く」と「叩く」の幅が違う ${m.go}`);
+    }
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
+});
 
 await scenario('遊びながら変える（譜読み即答）：範囲と ♯♭ を変えるとその問題から変わり、設定に残る。記録はやさしいほうに入る', async () => {
   await open('#/game/quick', base({
