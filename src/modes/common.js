@@ -118,9 +118,10 @@ export function summary(log) {
  * @param o.modeFirst  遊び方の設定を出題より先に出す（遊び方で出題が変わるゲーム）
  * @param o.genView    (ms) => { hide: [出題の項目の key], note: 要素, notes: { 項目の key: 差し替える注 } } 遊び方の設定で、出題の項目を隠し・説明を添える
  * @param o.modeAfter  遊び方の項目のすぐ下に置くもの（キー → 要素。その項目が出ているときだけ）
+ * @param o.practice   { label, note, open() }  「はじめる」のほかの入り口（リズム練習のカードなど）
  * @param o.moreFields 細かい設定（出題のあとに別の札で出す。遊び方の設定と同じ ms に入る）
  */
-export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, set, info, onStart, sharedSeed, modeFirst = false, genView = null, modeAfter = {}, noShare = null, moreFields = null, moreTitle = '細かい設定' }) {
+export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, set, info, onStart, sharedSeed, modeFirst = false, genView = null, modeAfter = {}, noShare = null, practice = null, moreFields = null, moreTitle = '細かい設定' }) {
   phase('setup');
   const infoEl = h('div', { class: 'best' });
   const refresh = () => {
@@ -165,6 +166,11 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
     sharedSeed ? h('p', { class: 'notice' }, `共有された設定と問題（問題番号 #${sharedSeed}）で開きました。「はじめる」でその問題が出ます。`) : null,
     // 横長の画面では 2 列（style.css の .cols）
     h('div', { class: 'cols' }, h('div', { class: 'col' }, modeFirst ? modeCard : genCard), h('div', { class: 'col' }, modeFirst ? genCard : modeCard, moreCard)),
+    practice ? h('button', { class: 'btn block practice-open', onclick: () => {
+      ensureAudio();
+      L.end();
+      practice.open();
+    } }, h('b', {}, practice.label), h('small', {}, practice.note)) : null,
     infoEl,
     h('div', { class: 'actions sticky' },
       h('button', { class: 'btn primary big', onclick: start }, 'はじめる', h('kbd', {}, 'Enter')),
@@ -260,6 +266,7 @@ export function confetti() {
  * @param o.primary   [文字, 関数] Enter でも押せる大きなボタン
  * @param o.secondary [[文字, 関数], …] 同じ幅で横に並べる
  * @param o.foot      いちばん下の小さな行（共有など）
+ * @param o.review    { life, count, open(戻る関数), label?, note? }  まちがえたものの復習へのボタン（label・note で文を替える）
  */
 export function resultScreen(options) {
   const { root, L, pass, title, sub, badge, tiles: tl, line = [], body = [], primary, secondary = [], foot = [], review } = options;
@@ -288,7 +295,7 @@ export function resultScreen(options) {
       h('button', { class: 'btn primary big block', onclick: go(primary[1]) }, primary[0], h('kbd', {}, 'Enter')),
       review ? h('button', { class: 'btn review-start', onclick: go(() => review.open(() =>
         resultScreen({ ...options, L: review.life.child(), returning: true }))) },
-        h('b', {}, 'まちがえた ' + review.count + '問を復習'), h('small', {}, '時間制限なし　→')) : null,
+        h('b', {}, review.label ?? 'まちがえた ' + review.count + '問を復習'), h('small', {}, review.note ?? '時間制限なし　→')) : null,
       secondary.length ? h('div', { class: 'row' }, secondary.filter(Boolean).map(([label, fn]) => h('button', { class: 'btn', onclick: go(fn) }, label))) : null),
     details.length ? h('section', { class: 'card result-details' }, ...details) : null,
     h('div', { class: 'result-foot' }, foot.filter(Boolean)),
