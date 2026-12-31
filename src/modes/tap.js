@@ -65,7 +65,7 @@ export function mountTap(root, { game, gen, life, query }) {
   setup();
 
   function setup() {
-    const weak = cardIds(weakCells(statsOf(spaceOf(gen, gs))));
+    const weak = weakCells(statsOf(spaceOf(gen, gs)), cardOf);
     setupScreen({
       root, game, gen, modeFields: FIELDS, L: life.child(), modeTitle: '進め方', modeFirst: true, sharedSeed,
       get: () => ({ gs, ms }),
@@ -80,6 +80,7 @@ export function mountTap(root, { game, gen, life, query }) {
       onStart: () => run(takeSeed()),
       practice: {
         label: 'カードで反復練習',
+        first: weak.length > 0,
         note: weak.length ? `苦手なリズム ${weak.length}枚　→` : '1拍ずつ、聴いて叩く　→',
         open: () => cards([
           { id: 'weak', label: '苦手', ids: weak },
@@ -93,7 +94,6 @@ export function mountTap(root, { game, gen, life, query }) {
   async function run(seed, weights = snapshotWeights(gen, gs)) {
     const L = life.child();
     phase('run');
-    const g = globalSettings();
     const space = spaceOf(gen, gs);
     root.replaceChildren(h('p', { class: 'lead center' }, '準備しています…'));
     const sound = await audioReady();

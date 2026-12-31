@@ -118,7 +118,7 @@ export function summary(log) {
  * @param o.modeFirst  遊び方の設定を出題より先に出す（遊び方で出題が変わるゲーム）
  * @param o.genView    (ms) => { hide: [出題の項目の key], note: 要素, notes: { 項目の key: 差し替える注 } } 遊び方の設定で、出題の項目を隠し・説明を添える
  * @param o.modeAfter  遊び方の項目のすぐ下に置くもの（キー → 要素。その項目が出ているときだけ）
- * @param o.practice   { label, note, open() }  「はじめる」のほかの入り口（リズム練習のカードなど）
+ * @param o.practice   { label, note, first?, open() }  「はじめる」のほかの入り口（リズム練習のカードなど）。first なら設定の札より上に出す
  * @param o.moreFields 細かい設定（出題のあとに別の札で出す。遊び方の設定と同じ ms に入る）
  */
 export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, set, info, onStart, sharedSeed, modeFirst = false, genView = null, modeAfter = {}, noShare = null, practice = null, moreFields = null, moreTitle = '細かい設定' }) {
@@ -160,17 +160,21 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
   const moreCard = moreFields
     ? h('section', { class: 'card' }, h('h2', {}, moreTitle), settingsForm({ fields: moreFields, values: ms, onChange: onMode(moreFields) }))
     : null;
+  const practiceBtn = practice
+    ? h('button', { class: 'btn block practice-open', onclick: () => {
+      ensureAudio();
+      L.end();
+      practice.open();
+    } }, h('b', {}, practice.label), h('small', {}, practice.note))
+    : null;
   root.replaceChildren(...[
     h('p', { class: 'lead' }, game.lead),
+    practice?.first ? practiceBtn : null,
     ['tap', 'battle', 'rhythm', 'flash', 'pitch', 'quick', 'chord'].includes(game.id) ? midiPanel(L, true) : null,
     sharedSeed ? h('p', { class: 'notice' }, `共有された設定と問題（問題番号 #${sharedSeed}）で開きました。「はじめる」でその問題が出ます。`) : null,
     // 横長の画面では 2 列（style.css の .cols）
     h('div', { class: 'cols' }, h('div', { class: 'col' }, modeFirst ? modeCard : genCard), h('div', { class: 'col' }, modeFirst ? genCard : modeCard, moreCard)),
-    practice ? h('button', { class: 'btn block practice-open', onclick: () => {
-      ensureAudio();
-      L.end();
-      practice.open();
-    } }, h('b', {}, practice.label), h('small', {}, practice.note)) : null,
+    practice?.first ? null : practiceBtn,
     infoEl,
     h('div', { class: 'actions sticky' },
       h('button', { class: 'btn primary big', onclick: start }, 'はじめる', h('kbd', {}, 'Enter')),

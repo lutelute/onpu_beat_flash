@@ -41,6 +41,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
   let listen = true;
   let set = sets[0];
   let deck = null;
+  const decks = new Map(); // 組ごとの進み具合（切り替えて戻っても、できた印が残る）
   let card = null; // いまのカード（cardOf）
   let view = null; // いまの譜面（renderRhythm）
   let live = null; // 動いているもの { kind, loop, tempo, cues, marks, shown }
@@ -50,7 +51,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
 
   const progress = h('div', { class: 'progress' });
   const strip = h('div', { class: 'rc-strip', role: 'group', 'aria-label': 'カードを選ぶ' });
-  const name = h('div', { class: 'rc-name' });
+  const name = h('div', { class: 'rc-name', 'aria-live': 'polite' });
   const status = h('div', { class: 'tap-status', 'aria-live': 'polite' });
   const score = h('div', { class: 'score tapscore' });
   const reps = h('div', { class: 'rc-reps', 'aria-hidden': 'true' });
@@ -96,8 +97,12 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
   // ---------------- カード ----------------
   function useSet(s) {
     set = s;
-    deck = cardDeck(s.ids, NEED);
-    for (const b of tabs?.children ?? []) b.setAttribute('aria-checked', String(b.dataset.set === s.id));
+    if (!decks.has(s)) decks.set(s, cardDeck(s.ids, NEED));
+    deck = decks.get(s);
+    for (const b of tabs?.children ?? []) {
+      b.classList.toggle('on', b.dataset.set === s.id);
+      b.setAttribute('aria-checked', String(b.dataset.set === s.id));
+    }
     strip.replaceChildren(...s.ids.map((id, i) => {
       const c = cardOf(id);
       const b = h('button', { type: 'button', class: 'rc-mini', onclick: press(() => open(i)) });
@@ -106,7 +111,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
       return b;
     }));
     strip.hidden = s.ids.length < 2;
-    open(0);
+    open(deck.at);
   }
   function open(i) {
     stop();
@@ -172,7 +177,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
     const frame = () => {
       if (!L.alive || live !== me) return;
       const now = clock();
-      me.cues.push(...me.loop.plan(now));
+      me.cues.push(...me.loop.plan(Math.max(now, now - offset))); // 叩いた時刻が先へずれる設定でも、その小節が決まっているように
       while (me.cues.length && tempo.time(me.cues[0].b) < now + AHEAD) {
         const c = me.cues.shift();
         if (!sound) continue;
@@ -245,11 +250,19 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
     showPop('クリア！', COLOR.ok);
     waiting = L.timeout(() => {
       // 次のカードは、数えから続けて始める（手を止めずに進めるように）
-      if (!deck.next()) return finish();
-      open(deck.at);
+      if (!goNext()) return;
       start('tap');
       draw();
     }, 1100);
+    return true;
+  }
+  /** まだのカードを開く。無ければ終わって false */
+  function goNext() {
+    if (!deck.next()) {
+      finish();
+      return false;
+    }
+    open(deck.at);
     return true;
   }
 
@@ -259,6 +272,8 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
     stop();
     stopAll();
     L.end();
+    // いまの組をまだ叩いていなければ、前に叩いた組の結果を出す
+    if (!deck.cards.some((c) => c.tries)) [set, deck] = [...decks].find(([, d]) => d.cards.some((c) => c.tries)) ?? [set, deck];
     const tried = deck.cards.filter((c) => c.tries);
     if (!tried.length) return back(); // 1 回も叩いていなければ、結果は出さない
     const rest = deck.cards.filter((c) => !c.done).map((c) => c.id);
@@ -269,7 +284,7 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
       root, L: life.child(), pass,
       title: pass ? 'ぜんぶクリア！' : 'カード練習の結果',
       sub: `${deck.cards.length}枚のうち ${deck.cleared}枚を、${NEED}回続けて叩けました・${tempoText(...tempos)}`,
-      tiles: [['クリア', `${deck.cleared}枚`, 'ok'], ['あと', `${rest.length}枚`, rest.length ? '' : 'dim'], ['叩いた小節', `${tried.reduce((s, c) => s + c.tries, 0)}`, 'dim']],
+      tiles: [['クリア', `${deck.cleared}枚`, deck.cleared ? 'ok' : ''], ['あと', `${rest.length}枚`, rest.length ? '' : 'dim'], ['叩いた小節', `${tried.reduce((s, c) => s + c.tries, 0)}`, 'dim']],
       primary: pass ? ['もどる', back] : again(`残りの ${rest.length}枚を練習`, rest),
       secondary: pass ? [again('もう一度', set.ids)] : [['もどる', back]],
       body: [h('div', { class: 'breakdown' },
@@ -295,8 +310,11 @@ export async function rhythmCards({ root, life, sets, ms, back }) {
   });
   L.on(document, 'visibilitychange', () => {
     if (!document.hidden) return;
+    if (waiting) return void goNext(); // クリアしたすぐあとなら、次のカードを開いて待つ
     stop();
     draw();
   });
+  // 自動テストから、叩く時刻を覗けるようにする（modes/battle.js と同じ）
+  if (import.meta.env?.DEV || window.__ONPU_E2E__) window.__cards = { get live() { return live; }, get id() { return card.id; }, clock, offset };
   useSet(set);
 }

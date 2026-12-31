@@ -46,10 +46,10 @@ export function missedCells(log) {
   return [...by].filter(([, c]) => c.miss).sort(([, a], [, b]) => b.miss / b.n - a.miss / a.n || b.miss - a.miss).map(([id]) => id);
 }
 
-/** これまでの成績から、正解が 9 割に届かない型を、苦手な順に。stats = { 型: { n, ok } } */
-export function weakCells(stats, max = 8) {
+/** これまでの成績から、正解が 9 割に届かない型を、苦手な順に。stats = { 型: { n, ok } }、usable = カードにできる型か（成績には、もう無い型が残っていることがある） */
+export function weakCells(stats, usable = () => true, max = 8) {
   return Object.entries(stats)
-    .filter(([, s]) => s.n > 0 && s.ok / s.n < 0.9)
+    .filter(([id, s]) => s.n > 0 && s.ok / s.n < 0.9 && usable(id))
     .sort(([, a], [, b]) => a.ok / a.n - b.ok / b.n || b.n - a.n)
     .slice(0, max).map(([id]) => id);
 }

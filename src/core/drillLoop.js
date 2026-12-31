@@ -15,21 +15,31 @@ export const BAR = 4;
  * @param o.tempo   core/tempoMap.js の時計。0 拍め = 1 小節めの頭
  */
 export function makeDrillLoop({ card, kind, listen = () => true, tempo }) {
-  const eng = makeRhythmEngine({ windows: WINDOWS });
-  const bars = []; // { kind: 'count' | 'demo' | 'you', reps: [{ left: まだの音の数, bad: Miss か空振りがあったか }], closed }
+  // { kind: 'count' | 'demo' | 'you', reps: [{ left: まだの音の数, bad: Miss か空振りがあったか }], eng: その小節の判定（自分の番だけ）, closed }
+  // 判定は小節ごとに分ける（1 音多く叩いた回の終わりの音が、次の回の 1 つめに数えられないように）
+  const bars = [];
   const turns = BAR / card.beats; // 1 小節に型が入る数
 
   // カードは成績に入れないので、連符でない型も、となりの音までの間隔で判定の幅を狭める
+  const windowsAt = (beat, gap) => windowsFor((gap * 60) / tempo.bpmAt(beat));
   const place = (n) => {
     n.t = tempo.time(n.beat);
-    n.windows = windowsFor((n.item.gap * 60) / tempo.bpmAt(n.beat));
+    n.windows = windowsAt(n.beat, n.item.gap);
+  };
+  const waiting = (bar) => (bar?.eng?.notes ?? []).filter((n) => !n.judged);
+  /** いちばん近い、まだの音までの秒 */
+  const distance = (bar, t) => Math.min(Infinity, ...waiting(bar).map((n) => Math.abs(n.t - t)));
+  /** i 番めの小節の前の時刻 t が、その 1 つめの音の少し早めか（となりの音までの半分より近い） */
+  const early = (i, t) => {
+    const [o] = card.onsets;
+    const beat = i * BAR + o.beat;
+    return tempo.time(beat) - t < Math.min(windowsAt(beat, o.gap).good, (o.gap * 30) / tempo.bpmAt(beat));
   };
   const nextKind = () => {
     if (kind === 'listen') return 'demo';
     if (!bars.length) return 'count';
     return bars.at(-1).kind !== 'demo' && listen() ? 'demo' : 'you';
   };
-  const barAt = (t) => bars[Math.floor(tempo.beat(t) / BAR)];
   const judged = (r) => {
     const { bar, rep } = r.note.item;
     const one = bars[bar].reps[rep];
@@ -47,7 +57,8 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo }) {
       while (bars.length * BAR <= tempo.beat(t) + 1) {
         const i = bars.length;
         const what = nextKind();
-        bars.push({ kind: what, closed: false, reps: Array.from({ length: turns }, () => ({ left: what === 'you' ? card.onsets.length : 0, bad: false })) });
+        const eng = what === 'you' ? makeRhythmEngine({ windows: WINDOWS }) : null;
+        bars.push({ kind: what, closed: false, eng, reps: Array.from({ length: turns }, () => ({ left: what === 'you' ? card.onsets.length : 0, bad: false })) });
         for (let b = 0; b < BAR; b++) cues.push({ b: i * BAR + b, type: 'click', accent: b === 0 });
         if (what === 'count') continue;
         for (let rep = 0; rep < turns; rep++) {
@@ -66,26 +77,29 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo }) {
     },
     /** t 秒に叩いた → 判定 { note, grade, dt }、空振りなら { extra: true }、自分の番でなければ null */
     press(t) {
-      const bar = barAt(t);
-      if (bar?.kind !== 'you') {
-        // 番の前に叩いてよいのは、1 つめの音の少し早めだけ（お手本に合わせて叩いた音を、1 つめに数えない）
-        const first = eng.notes.find((n) => !n.judged);
-        if (!first || first.t - t > Math.min(first.windows.good, (first.item.gap * 30) / tempo.bpmAt(first.beat))) return null;
-      }
-      const r = eng.press('tap', t);
+      const i = Math.floor(tempo.beat(t) / BAR);
+      const [before, bar, next] = [bars[i - 1], bars[i], bars[i + 1]];
+      // 小節の変わりめの前に次の番の音と数えるのは、1 つめの音の少し早めだけ（お手本に合わせて叩いた音を、1 つめに数えない）
+      const soon = early(i + 1, t);
+      if (soon && next?.kind === 'you' && !next.eng.notes[0].judged) return judged(next.eng.press('tap', t));
+      // 小節の変わりめのすぐあとは、前の番の終わりの音の遅めかもしれない
+      const mine = distance(before, t) < distance(bar, t) ? before : bar;
+      const r = mine?.eng?.press('tap', t);
       if (r) return judged(r);
       if (bar?.kind !== 'you') return null;
+      if (soon && next?.kind === 'demo') return null; // 次のお手本に合わせて、少し早めに叩いた
       bar.reps[Math.floor((tempo.beat(t) % BAR) / card.beats)].bad = true;
       return { extra: true };
     },
     /** 通り過ぎた音を Miss にし、終わった自分の番をまとめる → { missed: [判定…], done: [{ ok }…] } */
     sweep(t) {
-      const missed = eng.sweep(t).map(judged);
+      const missed = [];
       const done = [];
       bars.forEach((bar, i) => {
-        if (bar.kind !== 'you' || bar.closed || tempo.beat(t) < (i + 1) * BAR || bar.reps.some((r) => r.left)) return;
+        if (bar.kind !== 'you' || bar.closed) return;
+        missed.push(...bar.eng.sweep(t).map(judged));
+        if (tempo.beat(t) < (i + 1) * BAR || bar.reps.some((r) => r.left)) return;
         bar.closed = true;
-        eng.drop((n) => n.item.bar === i);
         done.push({ ok: !bar.reps.some((r) => r.bad) });
       });
       return { missed, done };
@@ -93,7 +107,7 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo }) {
     /** テンポを変える。まだの音の時刻と判定の幅を決め直す */
     setTempo(bpm, at) {
       tempo.set(bpm, at);
-      for (const n of eng.notes) if (!n.judged) place(n);
+      for (const n of bars.flatMap(waiting)) place(n);
     },
     /** いまの場所：{ index: 小節の番号, bar, inBar: 小節の中の拍, rep: 何回めのくり返し, pos: 型の中の拍 } */
     at(t) {

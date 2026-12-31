@@ -142,7 +142,8 @@ export function renderRhythm(container, { beats, measures }, perRow = 2, { card 
   for (const t of ties) new StaveTie(t).setContext(ctx).draw();
 
   const svg = container.querySelector('svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  // カードは、上下の余白を切って大きく見せる（上は連符の数字、下は縦の線が入るところまで）
+  svg.setAttribute('viewBox', card ? `0 ${spans[0].y1 - 12} ${W} ${spans[0].y2 - spans[0].y1 + 16}` : `0 0 ${W} ${H}`);
   svg.removeAttribute('width');
   svg.removeAttribute('height');
   svg.removeAttribute('style'); // VexFlow が書いた幅の指定を外し、入れ物の幅に合わせる
