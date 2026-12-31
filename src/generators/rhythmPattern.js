@@ -39,6 +39,52 @@ export const CELLS = [
 ];
 const BY_ID = Object.fromEntries(CELLS.map((c) => [c.id, c]));
 const ticksOf = (c) => c.notes.reduce((s, [t]) => s + t, 0);
+/** 型を譜面の音符にする */
+const notesOf = (c) => c.notes.map(([ticks, rest], i) => ({ ticks, rest, cell: c.id, cellStart: i === 0, ...(c.tuplet && { tuplet: c.tuplet }) }));
+
+/** 前の型の終わりの音と、後ろの型の頭の音をつなげるか：休符はつながない・1 音どうしはつながない */
+const canTie = (a, b) => !a.notes.at(-1)[1] && !b.notes[0][1] && (a.notes.length > 1 || b.notes.length > 1);
+/** タイのカードの番号：同じ小節の中なら e2~e2、小節線をまたぐなら e2~|e2 */
+const tieId = (a, b, across) => `${a}~${across ? '|' : ''}${b}`;
+
+/**
+ * 型 1 つか、タイでつながった 2 つの型（tieId の番号）のカード（modes/rhythmCards.js）
+ * くり返して叩くので、間隔 gap は前のくり返しの終わりの音からも数える（つながれた音も、書いてある音符として数える）
+ * @returns {{ id, label, beats: 1〜4, bar: 1 小節の拍, barline?: 小節線のすぐあとの拍, notes, onsets: [{ beat, gap }] } | null}
+ *   叩く音の無い型（休符だけ）・つなげない組・知らない id は null
+ */
+export function cardOf(id) {
+  const [front, back] = String(id).split(/~\|?/);
+  const tie = back !== undefined;
+  const cells = (tie ? [front, back] : [front]).map((k) => BY_ID[k]);
+  if (cells.some((c) => !c)) return null;
+  const across = String(id).includes('|');
+  if (tie && (!canTie(...cells) || id !== tieId(front, back, across))) return null;
+  const notes = cells.flatMap(notesOf);
+  if (tie) notes[cells[0].notes.length].tied = true;
+  if (notes.every((n) => n.rest)) return null;
+  const onsets = [];
+  let pos = 0;
+  notes.forEach((n, i) => {
+    if (!n.rest && !n.tied) onsets.push({ beat: pos / BEAT, gap: Math.min(notes.at(i - 1).ticks, n.ticks) / BEAT });
+    pos += n.ticks;
+  });
+  const beats = pos / BEAT;
+  return {
+    id, beats, notes, onsets,
+    label: tie ? `タイ：${cells.map((c) => c.label).join(' → ')}${across ? '（小節をまたぐ）' : ''}` : cells[0].label,
+    bar: beats === 3 ? 3 : 4,
+    ...(across && { barline: ticksOf(cells[0]) / BEAT }),
+  };
+}
+
+/** 始める前の画面から開くタイのカード（やさしい順） */
+export const TIE_CARDS = [
+  'q~e2', 'e2~q', 'e2~e2', 'e2~|q', 'q~|e2', 'e2~|e2', 'h~|e2', 'qde~e2', 'qde~|e2', 'eds~|e2', 'sync~|q', 'q~|s4', 'ess~e2',
+  's4~|q', 's4~|s4', 'q~|t3', 't3~q', 't3~t3', 't3~|t3', 'tq3~|e2', 's6~|q', 'tq3~|tq3',
+];
+/** そのうち、前後の型がどちらも cells にあるもの。多ければ難しいほうから max 枚（並びはやさしい順のまま） */
+export const tieCardsFor = (cells, max = 8) => TIE_CARDS.filter((id) => id.split(/~\|?/).every((c) => cells.includes(c))).slice(-max);
 
 const LEVELS = {
   1: '四分と二分',
@@ -154,11 +200,7 @@ export const rhythmPattern = {
         const pickFrom = cands.length ? cands : fit;
         // 入る型が無いとき（2拍3連だけを選んだ 3/4 の残り 1 拍など）は四分音符で埋める
         const c = pickFrom.length ? rng.weighted(pickFrom, (x) => x.w * (s.weak && weight ? weight(x.key) : 1)) : BY_ID.q;
-        let first = true;
-        for (const [t, rest] of c.notes) {
-          notes.push({ ticks: t, rest, cell: c.id, cellStart: first, ...(c.tuplet && { tuplet: c.tuplet }) });
-          first = false;
-        }
+        notes.push(...notesOf(c));
         cellsUsed.push(c.id);
         left -= ticksOf(c);
       }
@@ -172,20 +214,26 @@ export const rhythmPattern = {
     if (s.ties) addTies(measures, rng);
     // 叩く時刻（拍）：休符でなく、前の音からつながれてもいない音符の頭
     // 連符の型には、譜面でとなりの音（休符・つながれた音も数える）までの近いほうの間隔 gap（拍）を付ける。判定の幅を決めるのに使う
+    // 頭がつながれた型の音には、そのタイのカードの番号 tie を付ける。つながれた先の音（叩かない）は ties に並べる
     const onsets = [];
+    const ties = [];
     let pos = 0;
-    let before = Infinity; // ひとつ前の音の長さ
+    let before = null; // ひとつ前の音
+    let tie = null; // いまの型の頭がつながれていれば、カードの番号
     measures.forEach((notes, mi) => notes.forEach((n, ni) => {
-      if (!n.rest && !n.tied) {
-        onsets.push({ beat: pos / BEAT, measure: mi, index: ni, cell: n.cell, ...(n.tuplet && { gap: Math.min(before, n.ticks) / BEAT }) });
+      if (n.cellStart) tie = n.tied ? tieId(before.cell, n.cell, ni === 0) : null;
+      if (n.tied) ties.push({ beat: pos / BEAT, id: tie });
+      else if (!n.rest) {
+        onsets.push({ beat: pos / BEAT, measure: mi, index: ni, cell: n.cell, ...(n.tuplet && { gap: Math.min(before?.ticks ?? Infinity, n.ticks) / BEAT }), ...(tie && { tie }) });
       }
       pos += n.ticks;
-      before = n.ticks;
+      before = n;
     }));
     return {
       key: cellsUsed.join(','),
       prompt: { type: 'rhythm', beats, measures },
       onsets,
+      ties,
       cells: [...new Set(cellsUsed)],
       reveal: () => '',
     };

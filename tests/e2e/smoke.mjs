@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { SONGS, planSong } from '../../src/core/songs.js';
 import { SPEEDS } from '../../src/core/battleEngine.js';
 import { isGrowthRecord } from '../../src/core/growth.js';
-import { rhythmPattern } from '../../src/generators/rhythmPattern.js';
+import { cardOf, rhythmPattern } from '../../src/generators/rhythmPattern.js';
 import { makeRng } from '../../src/core/rng.js';
 
 const CHROME = process.env.CHROME || [
@@ -51,7 +51,7 @@ const page = await browser.newPage();
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 // 偽の MIDI 鍵盤（Web MIDI の代わり）。window.__midi.plug(名前) でつなぎ、send(番号) で鍵盤を押したことにする
 await page.evaluateOnNewDocument(() => {
-  window.__ONPU_E2E__ = true; // オトバトルの中を見られるようにする（window.__battle）
+  window.__ONPU_E2E__ = true; // オトバトルの中を見られるようにする（window.__battle）。リズムのカードは window.__cards
   const inputs = new Map();
   const fake = {
     access: null,
@@ -526,6 +526,160 @@ const toolText = (id) => text(`.runbar [data-tool="${id}"] b`);
 const saved = async () => { await sleep(300); return page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY); };
 const DOWN = 0;
 const UP = 1;
+
+await scenario('リズムのカード：Miss のあった型を、結果から開いて 聴く・叩く。1 枚クリアで次へ進み、もどると元の結果。成績と自己ベストは変わらない', async () => {
+  // 1 問めに型が 2 つ以上ある種を選んで、共有のリンクで開く
+  const gs = { level: '2', kinds: ['q'], time: '4', measures: '1', rests: false, ties: false, weak: false };
+  let seed = 1000;
+  while (rhythmPattern.make(gs, { rng: makeRng(++seed) }).cells.length < 2);
+  const link = Buffer.from(JSON.stringify({ g: gs, m: { bpm: 160, count: 'n4', listen: true, metronome: true, offset: 0 }, seed })).toString('base64url');
+  await open('#/', base());
+  await page.evaluate((h) => { location.hash = h; }, `#/game/tap?s=${link}`);
+  await page.waitForSelector('.practice-open');
+  await start();
+  expect(await waitFor(async () => (await text('.runbar .progress')) === '2 / 4', 20000), '2 問めへ進まない');
+  await page.keyboard.press('Escape');
+  expect(await waitFor(async () => (await text('.review-start b'))?.startsWith('できなかったリズムをカードで練習'), 3000), '結果にカードのボタンが無い');
+  const hero = await text('.result-hero');
+  const before = await saved();
+  expect(Object.values(before.stats['rhythm-cell']).some((s) => s.ok < s.n), 'Miss が記録されていない');
+
+  await page.click('.review-start');
+  await page.waitForSelector('.rc-stage svg');
+  const cards = await count('.rc-mini');
+  expect(cards >= 2, `カードの数 ${cards}`);
+  await page.click('[data-go="listen"]');
+  expect(await waitFor(async () => (await text('.tap-status')).startsWith('お手本'), 3000), 'お手本が鳴らない');
+  // カードの流れを覗いて、音符の時刻ちょうどに Space を押す
+  await page.evaluate(() => {
+    const hit = new Set();
+    const id = setInterval(() => {
+      if (!document.querySelector('.rc-stage')) return clearInterval(id);
+      const { live, clock, offset } = window.__cards;
+      for (const n of live?.loop.bars.flatMap((b) => b.eng?.notes ?? []) ?? []) {
+        if (hit.has(n) || n.judged || clock() - offset < n.t) continue;
+        hit.add(n);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+      }
+    }, 4);
+  });
+  const first = await page.evaluate(() => window.__cards.id);
+  await page.click('[data-go="tap"]');
+  expect(await waitFor(async () => (await text('.tap-status')) === '数えて…', 2000), '数えが始まらない');
+  expect(await waitFor(async () => (await count('.rc-stage.you')) === 1, 8000), '自分の番が来ない');
+  expect(await waitFor(async () => (await text('.runbar .progress')) === `できた 1 / ${cards}枚`, 25000), '時刻どおりに叩いてもクリアしない');
+  expect((await count('.rc-mini.done')) === 1, 'できた札に印が付かない');
+  expect(await waitFor(() => page.evaluate((id) => window.__cards.id !== id && window.__cards.live?.kind === 'tap', first), 4000), '次のカードが自動で始まらない');
+  await page.keyboard.press('Escape');
+  expect(await waitFor(async () => ((await text('.result-hero')) ?? '').includes('カード練習の結果'), 3000), 'カードの結果が出ない');
+  await page.$$eval('.result-actions .btn', (es) => es.find((e) => e.textContent.startsWith('もどる')).click());
+  expect(await waitFor(async () => (await text('.result-hero')) === hero, 3000), '元の結果に戻らない');
+  const after = await saved();
+  expect(JSON.stringify(after.stats) === JSON.stringify(before.stats), 'カードの練習が成績に入っている');
+  expect(JSON.stringify(after.records) === JSON.stringify(before.records), 'カードの練習が自己ベストに入っている');
+  expect(JSON.stringify(after.mode) === JSON.stringify(before.mode), 'カードの練習で設定が変わっている');
+});
+
+await scenario('リズムのカード（タイ）：始める前の画面から開けて、またぐカードには小節線がある。タイのある問題を外すと、結果のカードにタイのカードが入る', async () => {
+  // 始める前の画面から（「タイでつなぐ」はオフのまま）
+  await open('#/game/tap', base({ gen: { rhythmPattern: { level: '2', time: '4', measures: '2', rests: true, ties: false, weak: false } } }));
+  await page.click('.practice-open');
+  await page.waitForSelector('[data-set="tie"]');
+  await page.click('[data-set="tie"]');
+  await page.waitForSelector('.rc-stage .vf-stavetie');
+  const cards = await count('.rc-mini');
+  expect(cards === 7, `タイのカードの数 ${cards}`);
+  let across = 0;
+  for (let i = 0; i < cards; i++) {
+    await page.$$eval('.rc-mini', (es, k) => es[k].click(), i);
+    const crossing = (await text('.rc-name')).includes('（小節をまたぐ）');
+    across += crossing;
+    expect((await count('.rc-stage .vf-stavetie')) === 1, `${i + 1} 枚めの譜面にタイが無い`);
+    expect((await count('.rc-stage .vf-barnote')) === (crossing ? 1 : 0), `${i + 1} 枚めの小節線の数`);
+    const xs = await page.$$eval('.rc-stage .vf-stavenote, .rc-stage .vf-barnote', (es) => es.map((e) => e.getBoundingClientRect().left));
+    expect(xs.every((x, k) => !k || x > xs[k - 1]), `${i + 1} 枚めの音符と小節線が、左から順に並んでいない ${xs}`);
+  }
+  expect(across === 4, `小節をまたぐカードの数 ${across}`);
+
+  // 1 問めに、小節をまたぐタイ（後ろに叩く音があるもの）がある種を選び、何も叩かずに終える
+  const gs = { level: '2', kinds: ['q'], time: '2', measures: '2', rests: false, ties: true, weak: false };
+  let seed = 1000;
+  let id;
+  do id = rhythmPattern.make(gs, { rng: makeRng(++seed) }).onsets.find((o) => o.tie?.includes('~|'))?.tie;
+  while (!id);
+  const link = Buffer.from(JSON.stringify({ g: gs, m: { bpm: 160, count: 'n4', listen: false, metronome: true, offset: 0 }, seed })).toString('base64url');
+  await open('#/', base());
+  await page.evaluate((h) => { location.hash = h; }, `#/game/tap?s=${link}`);
+  await page.waitForSelector('.practice-open');
+  await start();
+  expect(await waitFor(async () => (await text('.runbar .progress')) === '2 / 4', 20000), '2 問めへ進まない');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.review-start');
+  await page.click('.review-start');
+  await page.waitForSelector('.rc-stage svg');
+  const labels = await page.$$eval('.rc-mini', (es) => es.map((e) => e.getAttribute('aria-label')));
+  const names = [await text('.rc-name'), ...labels];
+  expect(names.includes(cardOf(id).label), `結果のカードに ${id} が無い ${names}`);
+});
+
+await scenario('リズムのカード：いつも 60 ミリ秒遅れて叩いてもクリアでき、引いた分が結果の下に出る。設定は変わらない', async () => {
+  await open('#/game/tap', base({
+    gen: { rhythmPattern: { level: '2', time: '4', measures: '1', rests: false, ties: false, weak: false } },
+    mode: { tap: { bpm: 120, count: 'n4', listen: false, metronome: true, offset: 0 } },
+  }));
+  const before = await saved();
+  await page.click('.practice-open');
+  await page.waitForSelector('.rc-stage svg');
+  await page.evaluate(() => {
+    const hit = new Set();
+    const id = setInterval(() => {
+      if (!document.querySelector('.rc-stage')) return clearInterval(id);
+      const { live, clock, offset } = window.__cards;
+      for (const n of live?.loop.bars.flatMap((b) => b.eng?.notes ?? []) ?? []) {
+        if (hit.has(n) || clock() - offset < n.t + 0.06) continue;
+        hit.add(n);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+      }
+    }, 4);
+  });
+  await page.click('[data-go="tap"]');
+  expect(await waitFor(async () => (await text('.runbar .progress')).startsWith('できた 1 /'), 25000), '同じだけ遅れて叩くとクリアしない');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.result-foot');
+  const foot = await text('.result-foot');
+  const shown = Number(foot.match(/いつもの遅れ (\d+) ミリ秒を引いて判定しました/)?.[1]);
+  expect(shown >= 50 && shown <= 100, `引いた分が出ない ${foot}`);
+  const after = await saved();
+  expect(JSON.stringify(after.mode) === JSON.stringify(before.mode), 'カードの練習で設定が変わっている');
+});
+
+await scenario('リズムのカード：横向き・小さいスマホでも、1 画面に収まって重ならない', async () => {
+  try {
+    const miss = (n, ok) => ({ n, ok, ms: 0, msN: 0, conf: {} });
+    for (const [width, height] of [[844, 390], [375, 667], [400, 860]]) {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await open('#/game/tap', base({ stats: { 'rhythm-cell': { sync: miss(9, 1), t3: miss(9, 3), s6: miss(9, 5) } } }));
+      await page.click('.practice-open');
+      await page.waitForSelector('.rc-stage svg');
+      await sleep(200);
+      const m = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll('.runbar, .rc-sets, .rc-strip, .rc-stage, .rc-controls, .beat-live')]
+          .filter((e) => e.getClientRects().length).map((e) => [e.className, e.getBoundingClientRect()]);
+        const over = [];
+        boxes.forEach(([a, r], i) => boxes.slice(i + 1).forEach(([b, s]) => {
+          if (Math.min(r.right, s.right) - Math.max(r.left, s.left) > 1 && Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top) > 1) over.push(`${a} と ${b}`);
+        }));
+        const out = boxes.filter(([c, r]) => r.top < -1 || r.bottom > innerHeight + 1 || (c !== 'rc-strip' && (r.left < -1 || r.right > innerWidth + 1))).map(([c]) => c);
+        const go = [...document.querySelectorAll('.rc-go')].map((e) => Math.round(e.getBoundingClientRect().width));
+        return { over, out, go, boxes: boxes.length };
+      });
+      expect(m.boxes >= 5 && !m.over.length && !m.out.length, `${width}×${height} ${JSON.stringify(m)}`);
+      expect(Math.abs(m.go[0] - m.go[1]) <= 1, `「聴く」と「叩く」の幅が違う ${m.go}`);
+    }
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
+});
 
 await scenario('遊びながら変える（譜読み即答）：範囲と ♯♭ を変えるとその問題から変わり、設定に残る。記録はやさしいほうに入る', async () => {
   await open('#/game/quick', base({

@@ -32,3 +32,72 @@ export function reviewDeck(questions) {
     },
   };
 }
+
+// ---- リズムのカード（modes/rhythmCards.js） ----
+/** 空振りした時刻 t の近く（within 秒以内）で、いちばん近い「つながれた先の音」のカードの番号。ties = [{ beat, id }]、time = 拍 → 秒 */
+export function tieNear(ties, t, time, within) {
+  const [near] = ties.map(({ beat, id }) => ({ id, d: Math.abs(time(beat) - t) })).filter(({ d }) => d <= within).sort((a, b) => a.d - b.d);
+  return near?.id ?? null;
+}
+
+/**
+ * その回で Miss のあったカードを、Miss の割合の高い順に。log = [{ cell, grade, tie }]
+ * 頭がつながれた型の音（tie あり）は、型でなくタイのカードに数える。slips = つながれた先の音を叩いてしまったカードの番号
+ */
+export function missedCells(log, slips = []) {
+  const by = new Map();
+  for (const { cell, tie, grade } of [...log, ...slips.map((tie) => ({ tie, grade: 'miss' }))]) {
+    const id = tie ?? cell;
+    const c = by.get(id) ?? { n: 0, miss: 0 };
+    c.n++;
+    if (grade === 'miss') c.miss++;
+    by.set(id, c);
+  }
+  return [...by].filter(([, c]) => c.miss).sort(([, a], [, b]) => b.miss / b.n - a.miss / a.n || b.miss - a.miss).map(([id]) => id);
+}
+
+/** これまでの成績から、正解が 9 割に届かない型を、苦手な順に。stats = { 型: { n, ok } }、usable = カードにできる型か（成績には、もう無い型が残っていることがある） */
+export function weakCells(stats, usable = () => true, max = 8) {
+  return Object.entries(stats)
+    .filter(([id, s]) => s.n > 0 && s.ok / s.n < 0.9 && usable(id))
+    .sort(([, a], [, b]) => a.ok / a.n - b.ok / b.n || b.n - a.n)
+    .slice(0, max).map(([id]) => id);
+}
+
+/** 1 枚ずつ、need 回続けてできたらクリア。できるまで何度でも。終わっていないカードを順に回す */
+export function cardDeck(ids, need = 3) {
+  const cards = ids.map((id) => ({ id, row: 0, tries: 0, clean: 0, done: false }));
+  let at = 0;
+  const go = (i) => {
+    at = i;
+    cards[at].row = 0;
+  };
+  return {
+    cards,
+    need,
+    go,
+    get at() { return at; },
+    get current() { return cards[at]; },
+    get cleared() { return cards.filter((c) => c.done).length; },
+    /** 1 回叩き終えた。クリアしたら true */
+    answer(ok) {
+      const c = cards[at];
+      c.tries++;
+      c.row = ok ? c.row + 1 : 0;
+      if (ok) c.clean++;
+      if (c.row < need) return false;
+      c.done = true;
+      return true;
+    },
+    /** ほかの、まだのカードへ。無ければ false */
+    next() {
+      for (let k = 1; k < cards.length; k++) {
+        const i = (at + k) % cards.length;
+        if (cards[i].done) continue;
+        go(i);
+        return true;
+      }
+      return false;
+    },
+  };
+}
