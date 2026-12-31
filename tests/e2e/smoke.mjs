@@ -12,6 +12,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SONGS, planSong } from '../../src/core/songs.js';
 import { SPEEDS } from '../../src/core/battleEngine.js';
+import { isGrowthRecord } from '../../src/core/growth.js';
+import { rhythmPattern } from '../../src/generators/rhythmPattern.js';
+import { makeRng } from '../../src/core/rng.js';
 
 const CHROME = process.env.CHROME || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -441,6 +444,82 @@ await scenario('リズム練習：お手本なしに切り替えるとすぐ自�
   expect(db.mode.tap.bpm === bpm + 4 && db.mode.tap.listen === false, '次の回に、テンポとお手本なしが残らない');
 });
 
+/** 自己ベストの鍵だけ（同じ入れ物に入る「きょうの課題」・バッジの印は除く。課題は日付で変わり、前の場面の分も数えるので、いつ付くか決まらない） */
+const bestKeys = (db) => Object.keys(db.records).filter((k) => !isGrowthRecord(k));
+
+await scenario('リズム練習：3連符とタイ（段をまたぐものも）の譜面が出て、最後まで叩ける', async () => {
+  // 設定の画面：おすすめの「3連符」で組の選択が出て、段を選ぶと隠れる
+  await open('#/game/tap', base());
+  expect((await count('[data-fk="kinds"]')) === 0, '段を選んでいるのに、組の選択が出ている');
+  await page.$$eval('.chip.preset', (es) => es.find((e) => e.textContent === '3連符').click());
+  expect((await page.$$eval('[data-fk="kinds"].on', (es) => es.map((e) => e.dataset.oid).join())) === 'q,e,t', '「3連符」で四分・八分・3連符が選ばれない');
+  await page.click('[data-fk="kinds"][data-oid="q"]');
+  await page.$eval('[data-fk="ties"]', (e) => e.click());
+  await sleep(300);
+  const kept = (await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY)).gen.rhythmPattern;
+  expect(kept.level === 'pick' && kept.kinds.join() === 'e,t' && kept.ties === true, `選んだ組とタイが残らない ${JSON.stringify(kept)}`);
+
+  // 1 問めに、3連符・同じ段のタイ・段をまたぐタイ（この幅では 1 段 1 小節）がある種を選び、共有のリンクで開く
+  const gs = { level: 'pick', kinds: ['e', 't'], time: '4', measures: '2', rests: true, ties: true, weak: false };
+  let seed = 1000;
+  let q;
+  const tied = (m) => m.filter((n) => n.tied).length;
+  do q = rhythmPattern.make(gs, { rng: makeRng(++seed) });
+  while (!(q.prompt.measures[1][0].tied && tied(q.prompt.measures[0]) && q.prompt.measures.flat().some((n) => n.tuplet && n.rest)));
+  const link = Buffer.from(JSON.stringify({ g: gs, m: { bpm: 160, count: 'n4', listen: false, metronome: true, offset: 0 }, seed })).toString('base64url');
+  await open('#/', base());
+  await page.evaluate((h) => { location.hash = h; }, `#/game/tap?s=${link}`);
+  expect(await waitFor(async () => ((await text('main')) ?? '').includes(`問題番号 #${seed}`), 5000), '共有のお知らせが出ない');
+  await start();
+  expect(await waitFor(async () => (await count('.tapscore svg')) === 1, 5000), 'リズム譜が出ない');
+  const all = q.prompt.measures.flat();
+  expect((await count('.tapscore .vf-stavenote')) === all.length, `音符と休符の数 ${await count('.tapscore .vf-stavenote')}（${all.length} のはず）`);
+  const ties = all.filter((n) => n.tied).length + 1; // 段をまたぐタイは、前後に半分ずつ
+  expect((await count('.tapscore .vf-stavetie')) === ties, `タイの数 ${await count('.tapscore .vf-stavetie')}（${ties} のはず）`);
+  const done = await waitFor(async () => {
+    await page.keyboard.press(' ');
+    return !!(await page.$('.result'));
+  }, 60000, 110);
+  expect(done, '3連符とタイのリズム練習が終わらない');
+  expect((await text('.bd-table')).includes('3連符'), '型ごとの表に 3連符が無い');
+  await sleep(300);
+  const records = bestKeys(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY));
+  expect(records.length === 1 && records[0] === 'tap|pick|4|2|r|e+t|tie|160|n4', `自己ベストの鍵 ${records}`);
+});
+
+await scenario('リズム練習：いちばん細かい段（2拍3連・6連符）も、4 小節で最後まで叩ける', async () => {
+  await open('#/game/tap', base({
+    gen: { rhythmPattern: { level: 'pick', kinds: ['tq', 'six'], time: '3', measures: '4', rests: true, ties: true, weak: false } },
+    mode: { tap: { bpm: 160, count: 'n4', listen: false, metronome: true, offset: 0 } },
+  }));
+  await start();
+  expect(await waitFor(async () => (await count('.tapscore svg')) === 1, 5000), 'リズム譜が出ない');
+  const done = await waitFor(async () => {
+    await page.keyboard.press(' ');
+    return !!(await page.$('.result'));
+  }, 60000, 90);
+  expect(done, '6連符のリズム練習が終わらない');
+});
+
+await scenario('リズム練習：途中で「自分で組み合わせる」から段へ移った回は、自己ベストに入らない', async () => {
+  await open('#/game/tap', base({
+    gen: { rhythmPattern: { level: 'pick', kinds: ['e'], time: '2', measures: '1', rests: false, ties: false, weak: false } },
+    mode: { tap: { bpm: 160, count: 'n4', listen: false, metronome: true, offset: 0 } },
+  }));
+  await start();
+  const at = (n) => waitFor(async () => (await text('.runbar .progress')) === `${n} / 4`, 15000);
+  expect(await at(1), '1 問めが出ない');
+  expect((await text('.runbar [data-tool="level"] b')) === '自分で選択', '帯に「自分で選択」と出ない');
+  expect(await at(2), '2 問めへ進まない');
+  await page.keyboard.press(']');
+  expect((await text('.runbar [data-tool="level"] b')) === '八分音符', '難しさを上げても、選んだ組の段へ移らない');
+  expect(await waitFor(async () => !!(await page.$('.result')), 30000), '終わらない');
+  expect((await text('.result-foot')).includes('自己ベストには入りません'), '自己ベストに入らない理由が出ない');
+  await sleep(300);
+  const db = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+  expect(bestKeys(db).length === 0, `自己ベストに入っている ${bestKeys(db)}`);
+});
+
 // ---------------- 遊びながら変える・画面いっぱい ----------------
 const tool = (id, n = 0) => page.$$eval(`.runbar [data-tool="${id}"]`, (es, k) => { const e = es[0]; (e.matches('button') ? e : e.querySelectorAll('.dial-btn')[k]).click(); }, n);
 const toolText = (id) => text(`.runbar [data-tool="${id}"] b`);
@@ -475,7 +554,7 @@ await scenario('遊びながら変える（譜読み即答）：範囲と ♯♭
   expect(!buttons.some((t) => t.includes('同じ問題で再挑戦') || t.includes('この問題を共有')), '途中で変えた回なのに、同じ問題の再挑戦・共有が出る');
   const db = await saved();
   expect(db.gen.reading.range !== 'staff' && db.gen.reading.accidentals !== 'none' && db.mode.quick.feedback === 'fast', `変えた設定が残らない ${JSON.stringify([db.gen.reading, db.mode.quick])}`);
-  const keys = Object.keys(db.records);
+  const keys = bestKeys(db);
   expect(keys.length === 1 && keys[0].includes('staff') && keys[0].includes('none'), `記録が、やさしいほうの設定に入らない ${keys}`);
 });
 

@@ -9,7 +9,8 @@ import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, off
 import { audioReady, audioNow, clickAt, clapAt, drumAt, stopAll, sfx } from '../render/audio.js';
 import { COLOR } from '../render/staff.js';
 import { renderRhythm } from '../render/rhythmScore.js';
-import { makeRhythmEngine, WINDOWS } from '../core/rhythmEngine.js';
+import { makeRhythmEngine, windowsFor, WINDOWS } from '../core/rhythmEngine.js';
+import { PICK } from '../generators/rhythmPattern.js';
 import { makeTempo } from '../core/tempoMap.js';
 import { easiest, spanText } from '../core/ladder.js';
 import { runTools } from '../ui/runTools.js';
@@ -125,7 +126,7 @@ export function mountTap(root, { game, gen, life, query }) {
         save({ bpm });
         if (!cur) return;
         cur.tempo.set(bpm, clock() + AHEAD);
-        for (const n of eng?.notes ?? []) if (!n.judged) n.t = cur.tempo.time(n.beat);
+        for (const n of eng?.notes ?? []) if (!n.judged) place(n, cur.tempo);
       } },
       ...liveSteps(gen, { get: () => gs, set: (p) => {
         saveSettings('gen', gen.id, (gs = { ...gs, ...p }));
@@ -135,7 +136,7 @@ export function mountTap(root, { game, gen, life, query }) {
         // まだ自分の番の前なら、問題ごと出し直す。叩いているあいだは次の問題から
         if (waiting()) cur.skip = 'fresh';
         else if (cur) showPop('次の問題から変わります', COLOR.mute);
-      } }).map((it, i) => ({ ...it, main: i === 0 })),
+      } }).map((it, i) => ({ ...it, main: i === 0, rank: () => (gs.level === PICK ? gen.pickRank(gs) : undefined) })),
     ] });
     const pads = h('div', { class: 'beat-grid beat-live', role: 'group', 'aria-label': 'ビートパッド' }, [...drums.values()]);
     root.replaceChildren(
@@ -151,6 +152,11 @@ export function mountTap(root, { game, gen, life, query }) {
 
     let eng = null; // いまの問題の判定（あなたの番のときだけ）
     let cur = null; // いまの問題 { q, notes, tempo, listen, level, you: あなたの番の拍, perBar, skip }
+    /** 音符の時刻と判定の幅を、いまのテンポで決める。連符の型だけ、となりの音までの間隔で幅を狭める */
+    const place = (n, tempo) => {
+      n.t = tempo.time(n.beat);
+      if (n.item.gap) n.windows = windowsFor((n.item.gap * 60) / tempo.bpmAt(n.beat));
+    };
     const showPop = (text, color) => {
       pop.textContent = text;
       pop.style.color = color;
@@ -209,7 +215,11 @@ export function mountTap(root, { game, gen, life, query }) {
       let next = sound ? 0 : cues.length;
       // あなたの番の判定
       eng = makeRhythmEngine({ windows: WINDOWS });
-      q.onsets.forEach((o, i) => { eng.add({ answer: 'tap', i, cell: o.cell }, tempo.time(you + o.beat)).beat = you + o.beat; });
+      q.onsets.forEach((o, i) => {
+        const n = eng.add({ answer: 'tap', i, cell: o.cell, gap: o.gap }, 0);
+        n.beat = you + o.beat;
+        place(n, tempo);
+      });
       progress.textContent = Number.isFinite(total) ? `${done + 1} / ${total}` : `${done + 1}問目`;
 
       // 画面：縦の線・数え・いまの場面
@@ -316,12 +326,14 @@ export function mountTap(root, { game, gen, life, query }) {
     for (const r of log) tally[r.grade]++;
     // 途中で変えたら、いちばん遅かったテンポ・いちばんやさしかった難しさの記録にする
     const levels = log.map((r) => r.level);
+    // 「自分で組み合わせる」と段をまたいだ回は、どちらがやさしいか比べられないので、自己ベストに入れない
+    const crossed = levels.includes(PICK) && levels.some((v) => v !== PICK);
     const key = recordKey(gen, { ...gs, ...easiest(log, laddersOf(gen)) }, { ...ms, bpm: lo });
     const n = log.length;
     const pts = tally.perfect * 3 + tally.great * 2 + tally.good;
     const acc = n ? Math.round((100 * pts) / (3 * n)) : 0;
     let isNew = false;
-    if (completed && Number.isFinite(COUNT[ms.count].n) && n) isNew = offerRecord(key, acc);
+    if (completed && Number.isFinite(COUNT[ms.count].n) && n && !crossed) isNew = offerRecord(key, acc);
     if (completed && g.sound) sfx(tally.miss === 0 && n ? 'fanfare' : 'ok');
     const hits = log.filter((r) => r.grade !== 'miss');
     const mean = hits.length ? (hits.reduce((s, r) => s + r.dt, 0) / hits.length) * 1000 : 0;
@@ -353,7 +365,7 @@ export function mountTap(root, { game, gen, life, query }) {
     resultScreen({
       root, L, pass: full,
       title: full ? 'ぜんぶ叩けました！' : completed ? (acc >= 90 ? 'よくできました' : '結果') : '途中までの結果',
-      sub: [tempoText(lo, hi), spanText(levels, gen.live[0].options), tendency].filter(Boolean).join('・'),
+      sub: [tempoText(lo, hi), spanText(levels, gen.live[0].options, gen.live[0].text), tendency].filter(Boolean).join('・'),
       badge: isNew ? '自己ベスト更新' : null,
       tiles: [
         ['正確さ', `${acc}%`, acc >= 90 ? 'ok' : ''],
@@ -366,7 +378,7 @@ export function mountTap(root, { game, gen, life, query }) {
       body: [note ? h('p', { class: 'notice' }, note) : null, table].filter(Boolean),
       primary: ['もう一度', () => run(newSeed())],
       secondary: [changed ? null : ['同じ問題で再挑戦', () => run(seed, weights)], ['設定を変える', setup]],
-      foot: [h('span', {}, `自己ベスト: ${rec == null ? '—' : `${rec}%`}`), shareButton(game, gs, ms, changed ? null : seed)],
+      foot: [h('span', {}, crossed ? '途中で「自分で組み合わせる」と段をまたいだので、自己ベストには入りません' : `自己ベスト: ${rec == null ? '—' : `${rec}%`}`), shareButton(game, gs, ms, changed ? null : seed)],
     });
   }
 }
