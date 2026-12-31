@@ -8,9 +8,12 @@
 export const WINDOWS = { perfect: 0.05, great: 0.1, good: 0.16 };
 export const POINTS = { perfect: 3, great: 2, good: 1, miss: 0 };
 
-/** となりの音までが gap 秒の音符の判定の幅：Good を間隔の 45% で頭打ちにし、Perfect・Great も同じ比で縮める */
+/**
+ * となりの音までが gap 秒の音符の判定の幅：Good を間隔の 45% で頭打ちにし、Perfect・Great も同じ比で縮める
+ * ただし、もとの幅の半分よりは狭めない（6連符や速いテンポで、ふつうの手のばらつきや機器の遅れまで Miss にしないように）
+ */
 export function windowsFor(gap, windows = WINDOWS) {
-  const k = Math.min(1, (0.45 * gap) / windows.good);
+  const k = Math.min(1, Math.max(0.5, (0.45 * gap) / windows.good));
   return k === 1 ? windows : { perfect: windows.perfect * k, great: windows.great * k, good: windows.good * k };
 }
 

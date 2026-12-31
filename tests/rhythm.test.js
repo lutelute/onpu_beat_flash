@@ -78,6 +78,17 @@ test('連符の判定の幅：となりの音までの間隔の 45% で頭打ち
   assert.deepEqual(windowsFor(0.5), WINDOWS, '間隔が広ければ、ふつうの幅のまま');
 });
 
+test('連符の判定の幅は、もとの半分よりは狭くならない。♩=120 までは、3連符を八分の位置で叩くと Good の外', () => {
+  for (const gap of [60 / 80 / 6, 60 / 160 / 6]) { // ♩=80・160 の 6連符
+    const w = windowsFor(gap);
+    for (const g of ['perfect', 'great', 'good']) assert.ok(Math.abs(w[g] - WINDOWS[g] / 2) < 1e-9, `${g} ${w[g]}`);
+  }
+  for (const bpm of [60, 80, 100, 120]) {
+    const beat = 60 / bpm;
+    assert.ok(beat / 2 - beat / 3 > windowsFor(beat / 3).good, `♩=${bpm}`);
+  }
+});
+
 test('♩=80 の 3連符の 2 つめを八分の位置で叩くと Miss。幅を縮めない音符では、今までどおり Good', () => {
   const t = even(0.25, 3);
   assert.equal(t.press('tap', 0).grade, 'perfect');
@@ -94,10 +105,10 @@ test('連符を正しい所で叩けば、速くても全部 Perfect。1 回ず�
   const gap = 60 / 80 / 6; // ♩=80 の 6連符（125 ms）
   const e = even(gap, 6);
   for (let i = 0; i < 6; i++) assert.equal(e.press('tap', i * gap + 0.01).grade, 'perfect');
-  const f = even(gap, 6);
+  const f = even(0.25, 6); // ♩=80 の 3連符
   f.press('tap', 0);
-  assert.equal(f.press('tap', gap * 1.5).grade, 'miss'); // 1 つめと 2 つめのまん中
-  for (let i = 2; i < 6; i++) assert.equal(f.press('tap', i * gap).grade, 'perfect', `${i + 1} つめ`);
+  assert.equal(f.press('tap', 0.375).grade, 'miss'); // 2 つめと 3 つめのまん中
+  for (let i = 2; i < 6; i++) assert.equal(f.press('tap', i * 0.25).grade, 'perfect', `${i + 1} つめ`);
 });
 
 test('連符の音符は、縮めた幅を過ぎたところで Miss になる', () => {
