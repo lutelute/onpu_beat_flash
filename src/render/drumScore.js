@@ -5,9 +5,11 @@
 // 書き方（音価・休符・段の送り）の計算は core/drumNotation.js
 import { BarlineType, Formatter, StaveTie, Voice } from 'vexflow/bravura';
 import { h } from '../ui/dom.js';
+import { hitLook, hitType } from '../core/drumHit.js';
 import { barsPerRow, itemWidth, measureWidth, notate, rowSlots, valueOf } from '../core/drumNotation.js';
 import { BEAT } from '../generators/rhythmPattern.js';
 import { beamRuns, beatAt, fitSvg, lineNote, lineStave, noteEl, openSvg, tupletOf } from './percussion.js';
+import { BIG_FX, makeHitFx } from './drumHitFx.js';
 import { colorsOf, fitCanvas, hudPlace, makeHud } from './drumHud.js';
 
 const KEY = { don: 'a/4', ka: 'c/5/X' };
@@ -20,6 +22,9 @@ const FIRST = 16; // 小節線から、はじめの玉の中心まで
 const CLEF = 40;
 const SIG = 36;
 const LATE = 0.15; // 段を弾き終わってから、先の段に替えるまで（秒）
+const HEAD = 9; // 判定の光のもとの大きさ（楽譜の中の長さ。玉より少し大きい）
+const TAG = 14; // 音符の上の、判定の字（px）
+const TAG_SEC = 0.6;
 
 const svgEl = (tag, attrs, text) => {
   const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -42,6 +47,8 @@ export function makeDrumScore({ L, chart }) {
   const ctx = cv.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hud = makeHud({ ctx, lamps, still });
+  const fx = makeHitFx({ ctx, still });
+  const tag = { at: -9, look: null, spot: null }; // 音符の上の字（いちばん新しい 1 つだけ）
   let col = null;
   let colAt = -Infinity;
   let size = null; // { w, h }
@@ -55,6 +62,7 @@ export function makeDrumScore({ L, chart }) {
   let words = true;
   let hits = 0; // 連打の数を書き直したときの、全部の数
   const els = new Map(); // 音 → 音符の要素
+  const spots = new Map(); // 音 → 玉の場所（描いたときに 1 回だけ覚える） { row, x, y, top: 棒の先や連符の数字の上 }
   const rollText = new Map(); // 連打 → 叩いた数の要素
 
   const resize = () => {
@@ -104,6 +112,8 @@ export function makeDrumScore({ L, chart }) {
       if (phone && full > 0.95 && fitBars(list, v) === 1 && fitBars(list, at(0.95)) > 1) v = at(0.95);
       const { scale } = v;
       els.clear();
+      spots.clear();
+      tag.at = -9;
       rollText.clear();
       slots = Array.from({ length: n }, () => ({ el: h('div', { class: 'ds-slot' }), row: -1 }));
       box.replaceChildren(...slots.map((s) => s.el), line, counter);
@@ -218,8 +228,12 @@ export function makeDrumScore({ L, chart }) {
       row.first ??= { x: xs[i], item: n };
       const g = noteEl(svg, sn[i]);
       g.classList.add('ds-note', n.kind, ...(n.big ? ['big'] : []), ...(it.roll ? ['roll'] : []));
-      for (const one of it.notes) els.set(one, g);
       const tip = sn[i].hasStem() ? sn[i].getStemExtents().topY : v.up - 8;
+      const spot = { row, x: xs[i], y: v.up + (n.kind === 'ka' ? -5 : 5), top: tip - (n.big ? 10 : 0) - (it.tuplet ? 14 : 0) };
+      for (const one of it.notes) {
+        els.set(one, g);
+        spots.set(one, spot);
+      }
       if (n.big) g.append(svgEl('path', { class: 'ds-acc', d: `M${xs[i] - 4} ${tip - 9}l10 3.2l-10 3.2` }));
       if (it.roll) {
         let to = i + 1;
@@ -253,8 +267,49 @@ export function makeDrumScore({ L, chart }) {
   const finish = (row) => { while (!row.done) step(row); };
 
   // ---------------- 判定の色 ----------------
-  const graded = new WeakMap();
-  const paint = (item, grade) => els.get(item)?.classList.add('judged', `g-${grade}`);
+  const graded = new WeakMap(); // 音 → 5 つの見せ方のどれか
+  function paint(item, type) {
+    const g = els.get(item);
+    if (!g || g.classList.contains('judged')) return;
+    g.classList.add('judged', `g-${type}`);
+    if (type !== 'miss' && type !== 'wrong') return;
+    // 残る ×：ちがう面は玉の上に大きく、叩かなかった音は玉の左上に小さく
+    const { x, y } = spots.get(item);
+    const [cx, cy, s] = type === 'wrong' ? [x, y, 6.5] : [x - 9, y - 9, 3.2];
+    const points = `${cx - s},${cy - s} ${cx + s},${cy + s} ${cx},${cy} ${cx + s},${cy - s} ${cx - s},${cy + s}`;
+    g.append(svgEl('polyline', { class: 'ds-x edge', points }), svgEl('polyline', { class: 'ds-x', points }));
+  }
+
+  // ---------------- 判定の光と字（canvas） ----------------
+  /** 音符の段の、いまの上の端（px）。見えていなければ -1 */
+  const slotTop = (spot) => {
+    const i = slots.findIndex((s) => s.row === spot.row.i);
+    return i < 0 || rows[spot.row.i] !== spot.row ? -1 : top.bottom + i * v.rowH;
+  };
+  const pageY = (y, from) => from + v.rowH / 2 + (y - v.unit / 2) * v.scale;
+
+  function drawTag(t) {
+    const k = (t - tag.at) / TAG_SEC;
+    if (k >= 1) return;
+    const { look, spot } = tag;
+    const from = slotTop(spot);
+    if (from < 0) return;
+    const w = hud.pen.width(look.text, TAG);
+    const x = SIDE + spot.x * v.scale;
+    const low = SIDE + 16 * v.scale; // 小節の番号をよける
+    let left = x - w / 2;
+    let y = pageY(spot.top, from) - TAG * 0.75;
+    if (y < from + TAG * 0.6) {
+      // 棒の先の上が、となりの段にかかる：段の上の端で、棒の左（叩き終わったほう）に置く。左が無ければ右
+      y = from + TAG * 0.6;
+      left = x - w - 5 * v.scale;
+      if (left < low) left = x + 12 * v.scale;
+    }
+    left = Math.min(Math.max(left, low), size.w - SIDE - w);
+    ctx.globalAlpha = Math.min(1, 4 * (1 - k));
+    hud.pen.text(look.text, left, y, TAG, col.hit[look.type], { align: 'left', edge: col.paper });
+    ctx.globalAlpha = 1;
+  }
 
   function place(slot, r) {
     if (slot.row >= 0) rows[slot.row]?.el.classList.add('wait');
@@ -273,7 +328,7 @@ export function makeDrumScore({ L, chart }) {
     nowSec = now;
     words = showWords;
     if (stale) {
-      for (const n of game.singles) if (n.judged) graded.set(n.item, n.grade);
+      for (const n of game.singles) if (n.judged) graded.set(n.item, hitType(n));
       build(game);
     }
     const t = performance.now() / 1000;
@@ -321,8 +376,10 @@ export function makeDrumScore({ L, chart }) {
         if (e && r.hits && e.textContent !== String(r.hits)) e.textContent = r.hits;
       }
     }
-    // ゲージ・判定の字・コンボ・点
+    // 判定の光と、ゲージ・判定の字・コンボ・点
     ctx.clearRect(0, 0, size.w, size.h);
+    fx.behind(t, col);
+    drawTag(t);
     const score = game.score();
     hud.drawGauge(top, col, score, t);
     hud.drawPop(top, col, t);
@@ -335,11 +392,26 @@ export function makeDrumScore({ L, chart }) {
     draw,
     load: () => { stale = true; },
     judged(r) {
-      hud.judged(r);
-      graded.set(r.note.item, r.grade);
-      paint(r.note.item, r.grade);
+      const look = hitLook(r);
+      const { item } = r.note;
+      hud.judged(look);
+      graded.set(item, look.type);
+      paint(item, look.type);
+      const spot = spots.get(item);
+      const from = spot ? slotTop(spot) : -1;
+      if (from < 0) return;
+      Object.assign(tag, { at: performance.now() / 1000, look, spot });
+      if (!look.tapped) return;
+      const radius = HEAD * v.scale * (look.big ? BIG_FX : 1);
+      const near = look.type === 'great' || look.type === 'good';
+      fx.hit(look.type, {
+        x: SIDE + spot.x * v.scale, y: pageY(spot.y, from), r: radius, rim: radius * 1.25, half: radius * 2.4,
+        dir: near ? (look.side === 'early' ? -1 : 1) : 0, // 楽譜では、時間が左から右へ進む
+      });
     },
     rolled: () => {},
+    empty: () => {},
+    shown: hud.shown,
     /** いま見えている最後の段の終わりまで、あと何秒か（曲のもとの速さで）。その小節線の音から、新しい譜面にする */
     ahead() {
       const last = Math.max(-1, ...slots.map((s) => s.row));

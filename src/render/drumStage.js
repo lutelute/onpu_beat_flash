@@ -6,7 +6,7 @@ import { WORRY, guestCount, guestPlace, guestX, heatAt, hopOf } from '../core/dr
 const TAU = Math.PI * 2;
 const FLY = 0.35; // 丸が提灯まで飛ぶ秒
 const FLYERS = 12;
-const FLASH = 0.2; // 大きい音で帯が明るくなる秒
+const WAIT = 0.14; // 叩く丸の光が引くまで、飛ばすのを待つ秒
 const ENTER = 0.5; // お客さんが出てくる秒
 const PAPERS = 26;
 const PAPER = ['#f2b33d', '#e46a8c', '#5f9bea', '#48b39f', '#a27ae0'];
@@ -96,7 +96,6 @@ export function makeStage({ ctx, back, still }) {
   let h = 0;
   let most = 0; // いちばん増えたときのゲージ
   let misses = 0; // 続けた Miss
-  let flash = -9;
   let hot = 0; // 盛り上がり（なめらかに）
   let beatAt = 0; // いまの拍（beats の番号）
   let barAt = 0;
@@ -116,19 +115,13 @@ export function makeStage({ ctx, back, still }) {
       place = guestPlace(lay);
       guest = place.room ? guestSprites(place.size, dpr) : null;
     },
-    /** 帯の色：見せ場では少し暖かく、大きい音では一瞬明るく */
+    /** 帯の色：見せ場では少し暖かく（叩いたときの光は drumHitFx.js） */
     drawBand(t, now, phrases, lay, col) {
       const goal = heatAt(phrases, now) === 3 && now > 0 ? 1 : 0;
       hot = still ? goal : hot + (goal - hot) * 0.04;
       if (hot > 0.01) {
         ctx.globalAlpha = 0.13 * hot;
         ctx.fillStyle = col.don;
-        ctx.fillRect(0, lay.y - lay.band / 2, w, lay.band);
-      }
-      const k = (t - flash) / FLASH;
-      if (k < 1) {
-        ctx.globalAlpha = 0.3 * (1 - k);
-        ctx.fillStyle = col.gold;
         ctx.fillRect(0, lay.y - lay.band / 2, w, lay.band);
       }
       ctx.globalAlpha = 1;
@@ -175,19 +168,19 @@ export function makeStage({ ctx, back, still }) {
         ctx.restore();
       }
     },
-    /** 叩いた丸が、半円を描いて提灯へ飛ぶ。to = 灯りかけの提灯の場所 */
-    drawFlyers(t, lay, col, toX, toY) {
+    /** 叩いた分の小さな丸が、判定の字の右わき（fromX）から提灯へ飛ぶ。字と、叩く丸の上は通らない。to = 灯りかけの提灯の場所 */
+    drawFlyers(t, lay, col, fromX, toX, toY) {
       if (still) return;
+      const fromY = lay.y - lay.band / 2 - lay.line * 0.42;
       for (let i = 0; i < FLYERS; i++) {
         const f = fly[i];
-        const k = (t - f.at) / FLY;
+        const k = (t - f.at - WAIT) / FLY;
         if (k < 0 || k >= 1) continue;
-        // 叩いた場所と提灯を直径の両端にした半円（平たくして、画面の中に収める）
-        const a = Math.PI * (1 - k);
-        const x = (lay.hitX + toX) / 2 + ((toX - lay.hitX) / 2) * Math.cos(a);
-        const y = lay.y + (toY - lay.y) * k - Math.sin(a) * Math.min(lay.y - toY, 60) * 0.5;
-        const r = lay.r * (f.big ? 1.25 : 0.9) * (1 - 0.62 * k);
-        ctx.globalAlpha = 1 - 0.35 * k;
+        // はじめは真上へ、提灯の高さに来てから横へ
+        const x = fromX + (toX - fromX) * k * k;
+        const y = toY + (fromY - toY) * (1 - k) * (1 - k);
+        const r = lay.r * (f.big ? 0.5 : 0.38) * (1 - 0.4 * k);
+        ctx.globalAlpha = 0.55 * Math.min(1, 5 * k);
         ctx.beginPath();
         ctx.arc(x, Math.max(r, y), r, 0, TAU);
         ctx.fillStyle = f.don ? col.don : col.kaIn;
@@ -201,11 +194,9 @@ export function makeStage({ ctx, back, still }) {
     judged({ note, grade }) {
       misses = grade === 'miss' ? misses + 1 : 0;
       if (grade === 'miss') return;
-      const t = performance.now() / 1000;
-      if (note.item.big && !still) flash = t;
       if (grade === 'good') return;
       const f = fly[turn++ % FLYERS];
-      f.at = t;
+      f.at = performance.now() / 1000;
       f.don = note.item.kind === 'don';
       f.big = note.item.big;
     },

@@ -3,11 +3,12 @@
 // 描く部分は 1 つずつ関数に分けてある（見た目を変えるときは、その関数だけを直す）。寸法は core/drumFlow.js
 import { h } from '../ui/dom.js';
 import { BIG, flowSpeed, gapsOf, laneLayout } from '../core/drumFlow.js';
-import { colorsOf, fitCanvas, makeHud } from './drumHud.js';
+import { hitLook, hitType } from '../core/drumHit.js';
+import { BIG_FX, cross, makeHitFx } from './drumHitFx.js';
+import { colorsOf, fitCanvas, makeHud, popEdge } from './drumHud.js';
 import { makeStage } from './drumStage.js';
 
 const TAU = Math.PI * 2;
-const RING = 0.32; // 輪の広がる秒
 
 /**
  * 流す音（game の item）には、口で言うリズム word を付けておく（core/drumFlow.js の withWords）
@@ -26,6 +27,7 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
   const hud = makeHud({ ctx, lamps, still });
   const { text, pill } = hud.pen;
   const stage = makeStage({ ctx, back, still });
+  const fx = makeHitFx({ ctx, still });
   let lay = null;
   let top = null; // ゲージと字の置き場（drumHud.js の at）
   let col = null;
@@ -33,7 +35,6 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
   let gaps = [];
   let pps = 0; // いまの速さ（難しさを途中で変えたら、なめらかに近づける）
   let goal = 0;
-  let rings = []; // { at, kind, big }
 
   const resize = () => {
     const size = fitCanvas(cv, ctx);
@@ -145,27 +146,13 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
     if (s.length === 2 && hud.pen.width(s, lay.word, 700) > room - 3) s = s[0]; // 字が重ならないように
     text(s, x, lay.y + lay.band / 2 + lay.word * 0.5 + 5, lay.word, col.sub, { weight: 700 });
   }
-  function drawEffects(t) {
-    const { y, r, hitX } = lay;
-    rings = rings.filter((e) => t - e.at < RING);
-    if (!still) {
-      for (const e of rings) {
-        const k = (t - e.at) / RING;
-        ctx.beginPath();
-        ctx.arc(hitX, y, r * (e.big ? BIG : 1) * (1 + 0.7 * k), 0, TAU);
-        ctx.globalAlpha = 1 - k;
-        ctx.lineWidth = 5 * (1 - k) + 1;
-        ctx.strokeStyle = e.kind === 'don' ? col.don : col.ka;
-        ctx.stroke();
-        if (!e.big) continue; // 大きい音は、輪を 2 重に
-        ctx.beginPath();
-        ctx.arc(hitX, y, r * BIG * (1 + 0.28 * k), 0, TAU);
-        ctx.lineWidth = 3 * (1 - k) + 0.5;
-        ctx.strokeStyle = col.gold;
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-    }
+  /** 通り過ぎる音：薄く。叩かなかった・大きくずれたものには、小さな × */
+  function drawGone(x, n) {
+    drawNote(x, n.item.kind, n.item.big, true);
+    if (hitType(n) !== 'miss') return;
+    ctx.globalAlpha = 0.85;
+    cross(ctx, x, lay.y, lay.r * 0.3, Math.max(2, lay.r * 0.12), col.hit.miss, col.paper);
+    ctx.globalAlpha = 1;
   }
 
   /**
@@ -206,10 +193,15 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
       if (x2 > -reach && x < w + reach) seen.push({ x, x2, roll });
     }
     seen.sort((a, b) => b.x - a.x);
+    // 光 → 通り過ぎた音 → ちがう面の × → これから来る音。来る音がいちばん手前（隠さない）
+    fx.behind(t, col);
+    for (const { x, n } of seen) if (n?.judged) drawGone(x, n);
+    fx.front(t, col);
     for (const { x, x2, n, roll } of seen) {
       if (roll) drawRoll(x, x2, roll, now >= roll.item.s && now <= roll.item.end);
-      else drawNote(x, n.item.kind, n.item.big, n.judged);
+      else if (!n.judged) drawNote(x, n.item.kind, n.item.big, false);
     }
+    fx.rolls(t, col);
     if (showWords) {
       let right = Infinity;
       for (const { x, x2, n, roll } of seen) {
@@ -225,8 +217,7 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
     for (const { x, x2, roll } of seen) {
       if (roll?.hits) text(String(roll.hits), Math.min(x2, Math.max(x, hitX)), lay.y + 1, r * 1.25, '#fff', { edge: '#5a2a08' });
     }
-    drawEffects(t);
-    stage.drawFlyers(t, lay, col, lay.gauge.x + (lay.gauge.w * Math.min(9, Math.floor(score.gauge / 10)) + lay.gauge.w / 2) / 10, lay.gauge.y + lay.gauge.h * 0.5);
+    stage.drawFlyers(t, lay, col, popEdge(top) + r * 0.5, lay.gauge.x + (lay.gauge.w * Math.min(9, Math.floor(score.gauge / 10)) + lay.gauge.w / 2) / 10, lay.gauge.y + lay.gauge.h * 0.5);
     hud.drawPop(top, col, t);
     hud.drawScore(top, col, t, score);
     if (count) text(String(count), hitX, lay.y + 1, r * 1.7, col.ink); // 叩く場所の丸の中（まだ何も重ならない）
@@ -237,13 +228,23 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
     el,
     draw,
     load,
-    /** 判定を見せる。r = drumGame の press・sweep の戻り値 */
-    judged(r) {
-      hud.judged(r);
+    /** 判定を見せる。r = drumGame の press・sweep の戻り値、rate = いまの速さ（ずれ dt を、流れる幅に直す） */
+    judged(r, rate = 1) {
+      const look = hitLook(r);
+      hud.judged(look);
       stage.judged(r);
-      if (r.grade !== 'miss') rings.push({ at: performance.now() / 1000, kind: r.note.item.kind, big: r.note.item.big });
+      if (!lay || !look.tapped) return; // 叩かなかった Miss では、丸は光らせない
+      const near = look.type === 'great' || look.type === 'good';
+      fx.hit(look.type, {
+        x: lay.hitX, y: lay.y, r: lay.r * (look.big ? BIG_FX : 1), rim: lay.r + 1, half: lay.band / 2,
+        dir: near ? (look.side === 'early' ? 1 : -1) : 0, // 早く叩いた音は、まだ丸の右にいる
+        ghost: near ? lay.hitX - r.dt * rate * pps : null, ghostR: lay.r * (look.big ? BIG : 1),
+      });
     },
-    rolled: () => rings.push({ at: performance.now() / 1000, kind: 'don', big: false }),
+    rolled: () => { if (lay) fx.roll(lay.hitX, lay.y, lay.r); },
+    /** 音の無いところを叩いた */
+    empty: () => { if (lay) fx.hit('empty', { x: lay.hitX, y: lay.y, r: lay.r, rim: lay.r + 1 }); },
+    shown: hud.shown,
     /** いま見えている右端まで、あと何秒か（曲のもとの速さで） */
     ahead: () => (lay ? (lay.w - lay.hitX + lay.r * BIG) / Math.min(pps, goal) : 3),
   };

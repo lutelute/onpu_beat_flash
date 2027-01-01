@@ -8,6 +8,7 @@ import { sideOfHit } from '../core/drumRun.js';
 
 const KEYS = { f: 'don', j: 'don', ' ': 'don', enter: 'don', d: 'ka', k: 'ka' };
 const MARKS = 6; // 同時に出す、指の跡の数
+const GLOW = 0.3; // 叩いたときの明るさ。判定は上で見せるので、目を取らないように
 
 /**
  * @param o.L      場面の寿命
@@ -26,12 +27,12 @@ export function drumPad({ L, onHit }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let turn = 0;
 
-  const flash = (kind) => lights[kind].animate([{ opacity: 1 }, { opacity: 0 }], { duration: 190, easing: 'ease-out' });
+  const flash = (kind) => lights[kind].animate([{ opacity: GLOW }, { opacity: 0 }], { duration: 120, easing: 'ease-out' });
   const markAt = (kind, x, y) => {
     const m = marks[turn++ % MARKS];
     m.dataset.kind = kind;
     Object.assign(m.style, { left: `${x}px`, top: `${y}px` });
-    m.animate([{ opacity: 0.9, transform: still ? 'none' : 'scale(0.45)' }, { opacity: 0, transform: still ? 'none' : 'scale(1.25)' }], { duration: 260, easing: 'ease-out' });
+    m.animate([{ opacity: 0.45, transform: still ? 'none' : 'scale(0.6)' }, { opacity: 0, transform: still ? 'none' : 'scale(1.1)' }], { duration: 150, easing: 'ease-out' });
   };
   const hit = (kind) => {
     onHit(kind);
