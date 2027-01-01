@@ -13,8 +13,9 @@ function serviceWorker() {
     generateBundle(_, bundle) {
       const built = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
       // public/ のうち、アプリが使うもの（maskable の元 SVG と共有用の大きな画像は除く）
-      const pub = readdirSync('public').filter((f) => !f.startsWith('.') && !['icon-maskable.svg', 'og.png'].includes(f));
-      const files = [...new Set(['./', './index.html', ...[...built, ...pub].map((f) => `./${f}`)])];
+      // フォルダ（sounds）は入れない。楽器の音は合わせて 13MB あるので、使ったものだけを render/band.js が別の入れ物にしまう。先に入れるのは置き場の一覧だけ
+      const pub = readdirSync('public', { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.') && !['icon-maskable.svg', 'og.png'].includes(f.name)).map((f) => f.name);
+      const files = [...new Set(['./', './index.html', ...[...built, ...pub, 'sounds/index.json'].map((f) => `./${f}`)])];
       const version = createHash('sha256').update(files.join('\n') + pkg.version + built.map((f) => bundle[f].code ?? '').join('')).digest('hex').slice(0, 12);
       const source = readFileSync(new URL('./src/sw-template.js', import.meta.url), 'utf8')
         .replaceAll('__CACHE__', `onpu-${version}`)

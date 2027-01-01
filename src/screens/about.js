@@ -106,6 +106,7 @@ export function mountAbout(root, { life }) {
         h('li', {}, h('b', {}, '太鼓ビートの曲集'), ' — どれも作者の権利が切れた曲か、古い民謡・わらべうたです。旋律と和音の多くは kalz2q さんの gakufu から（MIT License, Copyright (c) 2020 kalz2q。', h('a', { href: 'https://github.com/kalz2q/gakufu', rel: 'noopener', target: '_blank' }, 'github.com/kalz2q/gakufu'),
           '）。クラシックの一部は Mutopia Project の楽譜で確かめました（', h('a', { href: 'https://www.mutopiaproject.org/', rel: 'noopener', target: '_blank' }, 'mutopiaproject.org'),
           '。楽譜を作った方：Rune Zedeler, Chris Sawer, Alejandro Sierra, Coyau, Ying-Chun Liu, jeff covey, Magnus Lewis-Smith, Renato Biolcati Rinaldi, Alexander Brock, Alex O’S）。', h('a', { href: 'https://github.com/lutelute/onpu_beat_flash/blob/main/docs/songbook.md', rel: 'noopener', target: '_blank' }, 'くわしい出典とライセンス')),
-        h('li', {}, '音はブラウザの Web Audio で作っています（録音した音源は使っていません）。'))),
+        h('li', {}, h('b', {}, 'MuseScore_General SoundFont'), ' — 太鼓ビートの曲の楽器の音。MIT License, Copyright (c) 2018-2021 S. Christian Collins ほか。', h('a', { href: 'https://github.com/lutelute/onpu_beat_flash/blob/main/docs/sounds.md', rel: 'noopener', target: '_blank' }, 'くわしい出典とライセンス')),
+        h('li', {}, 'ほかの音は、ブラウザの Web Audio で作っています。'))),
   );
 }

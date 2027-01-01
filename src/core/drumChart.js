@@ -108,6 +108,13 @@ function layout(song, line) {
   return { perBar, barAt, up, sec, overlap, stride, rounds, at, bars, total: stride * (rounds - 1) + total };
 }
 
+/** 譜面と同じ並べ方（編曲 core/arrange.js が、同じ小節・同じくり返しで伴奏を作るため） */
+export function layoutOf(song, part) {
+  const main = song.parts[part] ? part : song.main;
+  const line = topLine(song.parts[main].notes);
+  return { main, line, ...layout(song, line) };
+}
+
 /** 4 小節ごとの区切りと、盛り上がり。弱起の音は次の区切りに入れる */
 function phrasesOf(lay, tune) {
   const { barAt, up, stride, rounds, total } = lay;

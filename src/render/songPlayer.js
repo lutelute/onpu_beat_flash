@@ -20,9 +20,10 @@ export function songEvents(plan, include = () => true) {
 /**
  * 並びを鳴らす。L（画面の寿命）が終わるか、stop() で止まる
  * @param onEnd 最後まで鳴ったときか、止めたときに 1 回呼ばれる
+ * @param play  1 音の鳴らし方 (音, 時刻, 長さ)。無ければ、いつものピアノ
  * @returns {{ stop: () => void }}
  */
-export function playTimeline(events, L, onEnd) {
+export function playTimeline(events, L, onEnd, play = (e, at, d) => playEventsAt([{ midi: e.midi, t: 0, d }], at, e.vel)) {
   let i = 0;
   let t0 = 0;
   let timer = 0;
@@ -42,7 +43,7 @@ export function playTimeline(events, L, onEnd) {
     const now = audioNow() - t0;
     while (i < events.length && events[i].t < now + AHEAD) {
       const e = events[i++];
-      if (e.t > now - 0.3) playEventsAt([{ midi: e.midi, t: 0, d: e.d }], t0 + e.t, e.vel);
+      if (e.t > now - 0.3) play(e, t0 + e.t, e.d);
     }
     if (now > last + 0.3) end();
   };

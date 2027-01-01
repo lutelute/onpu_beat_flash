@@ -1,6 +1,6 @@
 // 標準 MIDI ファイル（.mid・.midi・.kar）を読む。外のライブラリは使わない。画面にも保存にも触らない
 //
-// 読むもの：音符（チャンネルごと）・曲名・テンポ・調号・拍子。そのほかは読み飛ばす。
+// 読むもの：音符（チャンネルごと）・楽器の番号・曲名・テンポ・調号・拍子。そのほかは読み飛ばす。
 // ファイルは人が選んだもので、壊れていることも、わざとおかしく作られていることもある。長さは必ず残りの大きさと比べ、
 // 音符の数にも上限を置く。読めないときは、人が読める文の Error を投げる。
 export const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -63,7 +63,7 @@ function decodeText(bytes) {
 
 /**
  * @param {ArrayBuffer|Uint8Array} data
- * @returns {{ ppq: number, tracks: Array<{ name: string, channel: number, notes: Array<{ t: number, d: number, midi: number, vel: number }> }>,
+ * @returns {{ ppq: number, tracks: Array<{ name: string, channel: number, program?: number, notes: Array<{ t: number, d: number, midi: number, vel: number }> }>,
  *   tempos: Array<{ t: number, bpm: number }>, key: { fifths: number, minor: boolean } | null, meter: { num: number, den: number }, title: string }}
  *   t・d は拍（4 分音符 = 1）
  */
@@ -100,6 +100,7 @@ export function parseMidi(data) {
   let meter = null;
   let title = '';
   let total = 0;
+  const programs = new Map(); // チャンネル → はじめの楽器の番号（音符とは別のトラックに書いてあるファイルのため）
   for (let n = 0; r.left >= 8 && n < MAX_TRACKS; n++) {
     const id = r.id();
     const len = Math.min(r.u32(), r.left); // 長さが大きすぎても、あるところまでは読む
@@ -110,11 +111,13 @@ export function parseMidi(data) {
     key ??= tr.key;
     meter ??= tr.meter;
     if (n === 0) title = tr.name;
+    for (const [channel, program] of tr.programs) if (!programs.has(channel)) programs.set(channel, program);
     for (const [channel, notes] of tr.channels) {
       total += notes.length;
-      tracks.push({ name: tr.name, channel, notes: notes.sort((a, b) => a.t - b.t || a.midi - b.midi) });
+      tracks.push({ name: tr.name, channel, program: tr.programs.get(channel), notes: notes.sort((a, b) => a.t - b.t || a.midi - b.midi) });
     }
   }
+  for (const t of tracks) t.program ??= programs.get(t.channel);
   tempos.sort((a, b) => a.t - b.t);
   if (!tempos.length || tempos[0].t > 0) tempos.unshift({ t: 0, bpm: 120 });
   return { ppq, tracks, tempos, key, meter: meter ?? { num: 4, den: 4 }, title };
@@ -123,7 +126,7 @@ export function parseMidi(data) {
 function readTrack(r, ppq, room) {
   const channels = new Map(); // チャンネル → 音符
   const open = new Map(); // 鳴っている音：チャンネル*128+高さ → [音符]
-  const out = { name: '', channels, tempos: [], key: null, meter: null };
+  const out = { name: '', channels, programs: new Map(), tempos: [], key: null, meter: null };
   let tick = 0;
   let status = 0;
   let count = 0;
@@ -166,6 +169,7 @@ function readTrack(r, ppq, room) {
       const cmd = status >> 4;
       const ch = status & 15;
       const d2 = cmd === 0xc || cmd === 0xd ? 0 : r.u8();
+      if (cmd === 0xc && !channels.has(ch)) out.programs.set(ch, d1 & 0x7f); // 音符が始まったあとの持ち替えは見ない
       if (cmd !== 9 && cmd !== 8) continue;
       const midi = d1 & 0x7f;
       const k = ch * 128 + midi;

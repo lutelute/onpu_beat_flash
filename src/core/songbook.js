@@ -1,7 +1,7 @@
 // 曲集（data/songbook.js）の 1 行を、はじめから入っている曲（core/songs.js の SONGS）と同じ形の曲にする。画面にも音にも触らない
 //
 // 曲に足すもの： feel = 曲の感じ（伴奏の刻み・太鼓の譜面の型を決める）、tri = 1 拍が 3 つに分かれる曲、barAt = 小節の頭の拍の並び、
-// yomi = よみ（さがす・並べる）、genre = 種類、up = 弱起（はじめの小節の、空いている拍 = barAt[1] - up まで休み）
+// chords = 和音の並び（readChords。編曲 core/arrange.js が使う）、yomi = よみ（さがす・並べる）、genre = 種類、up = 弱起（はじめの小節の、空いている拍 = barAt[1] - up まで休み）
 const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const CHORD = {
   '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], M7: [0, 4, 7, 11], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9],
@@ -73,9 +73,8 @@ const low = (pc) => (pc < 5 ? 48 : 36) + pc; // 伴奏の根音：F2〜E3
 const high = (root, tones) => tones.slice(1, 4).map((x) => { const p = 48 + ((root + x) % 12); return p < 52 ? p + 12 : p; }); // E3〜D#4
 
 /** 和音 → 伴奏の音符。曲の感じで刻み方を変える */
-function accompany(x, barAt) {
+function accompany(x, barAt, chords) {
   const out = [];
-  const chords = readChords(x.c, barAt);
   const at = (b) => chords.find((c) => b >= c.b - 0.01 && b < c.b + c.d - 0.01);
   for (let i = 0; i + 1 < barAt.length; i++) {
     const from = barAt[i];
@@ -125,10 +124,11 @@ export function bookSong(x) {
   const count = x.m.split('|').length;
   const barAt = barLines(x, count);
   const notes = readMelody(x.m, x.up ? x.bar - x.up : 0);
+  const chords = readChords(x.c, barAt);
   return {
     id: x.id, title: x.title, note: x.by, own: false, main: 0, fifths: x.fifths, bar: x.bar,
     tempos: Array.isArray(x.bpm) ? x.bpm : [[0, x.bpm]],
-    parts: [{ name: '旋律', notes }, { name: '伴奏', notes: accompany(x, barAt) }],
-    yomi: x.yomi, genre: x.genre, feel: x.feel, tri: Boolean(x.tri), barAt, up: x.up ?? 0,
+    parts: [{ name: '旋律', notes }, { name: '伴奏', notes: accompany(x, barAt, chords) }],
+    yomi: x.yomi, genre: x.genre, feel: x.feel, tri: Boolean(x.tri), barAt, up: x.up ?? 0, chords,
   };
 }

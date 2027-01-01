@@ -8,6 +8,7 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
 });
 
+// 消すのは、このアプリの古い版（onpu- で始まるもの）だけ。楽器の音（sounds-onpu-…）は版が上がっても残す
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
@@ -26,6 +27,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // 楽器の音は、画面の側（render/band.js）が別の入れ物 sounds-onpu-… にしまう。ここでしまうと、版が上がるたびに消えてしまう
+  if (/\/sounds\/[^/]+\.mp3$/.test(url.pathname)) return;
 
   if (req.mode === 'navigate') {
     e.respondWith(

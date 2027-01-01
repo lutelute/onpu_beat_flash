@@ -21,8 +21,9 @@ const MARK = { [CLEARED]: 'クリア', [FULL_COMBO]: 'フルコンボ' };
  * @param o.current () => いまの曲の番号
  * @param o.onPick  (番号) 曲を決めた（読み込んだ・消したときも）
  * @param o.onClose 閉じた
+ * @param o.band    (曲) => 試し聞きをバンドの音で鳴らすもの { events, play }（約束でもよい）。null なら、いつものピアノ
  */
-export function openSongPicker({ life, shelf, level, current, onPick, onClose }) {
+export function openSongPicker({ life, shelf, level, current, onPick, onClose, band = () => null }) {
   const L = life.child();
   const back = [...document.body.children].filter((e) => !e.inert);
   const rows = new Map(); // 番号 → { el, star, mark, heart, play }
@@ -115,12 +116,24 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose })
     player?.stop();
     if (same) return;
     ensureAudio();
-    const p = playTimeline(previewOf(shelf.song(id)), L, () => {
-      if (player?.id === id) player = null;
+    const song = shelf.song(id);
+    let playing = null;
+    let over = false; // 楽器を待っているあいだに止めた
+    const done = () => {
+      if (player === me) player = null;
       paint(id);
-    });
-    player = { id, stop: p.stop };
+    };
+    const me = { id, stop: () => {
+      over = true;
+      if (playing) playing.stop();
+      else done();
+    } };
+    player = me;
     paint(id);
+    Promise.resolve(band(song)).catch(() => null).then((x) => {
+      if (over || !L.alive) return;
+      playing = x ? playTimeline(x.events, L, done, x.play) : playTimeline(previewOf(song), L, done);
+    });
   }
   function choose(id) {
     onPick(id);
