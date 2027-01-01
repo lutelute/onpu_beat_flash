@@ -321,8 +321,20 @@ export function makeDrumScore({ L, chart }) {
     if (!still && nowSec > 0) row.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
   }
 
-  /** 1 コマ描く（引数は drumLane.js の draw と同じ） */
-  function draw({ now, game, length, words: showWords, count }) {
+  /** 数えの数字の場所。はじめは、はじめの音に重ねる。一時停止のあとは、次に叩く音符 mark の上（見えていなければ、いまの場所の線） */
+  function countPlace(again, mark, x, y) {
+    if (!again) return [SIDE + Math.max(20, rows[0].first?.x ?? 0) * v.scale, v.rowH * 0.5];
+    const spot = spots.get(mark);
+    const from = spot ? slotTop(spot) : -1;
+    const r = counter.offsetHeight / 2;
+    return from < 0 ? [x, y] : [SIDE + spot.x * v.scale, Math.max(r, pageY(spot.top, from) - top.bottom - r)];
+  }
+
+  /**
+   * 1 コマ描く（引数は drumLane.js の draw と同じ）
+   * @param o.again 一時停止のあとの数えか、o.mark 次に叩く音（item）
+   */
+  function draw({ now, game, length, words: showWords, count, again = false, mark }) {
     if (!size) resize();
     if (!size) return;
     nowSec = now;
@@ -355,17 +367,21 @@ export function makeDrumScore({ L, chart }) {
       const ready = rows[cur + v.n];
       if (ready && ready.el.parentNode == null) slots[ready.i % v.n].el.append(ready.el);
     }
-    for (const s of slots) if (s.el.children.length > 2) s.el.firstChild.remove(); // 弾き終わった段を外す
+    for (const s of slots) if (s.el.children.length > 2) s.el.querySelector(':scope > .wait')?.remove(); // 弾き終わった段を外す（見えている段は残す。流し直すと、先の段より前にあることがある）
 
     // いまの場所の線
     const place0 = slots.findIndex((s) => s.row === cur);
     const row = rows[cur];
     const mid = (r) => (r + 0.5) * v.rowH;
-    line.style.transform = `translate(${SIDE + row.at(Math.max(0, b)).x * v.scale - 1.5}px, ${mid(place0) - v.lineH / 2}px)`;
-    line.classList.toggle('on', !count && b >= 0);
+    const lineX = SIDE + row.at(Math.max(0, b)).x * v.scale;
+    line.style.transform = `translate(${lineX - 1.5}px, ${mid(place0) - v.lineH / 2}px)`;
+    line.classList.toggle('on', (!count || again) && b >= 0);
+    el.classList.toggle('again', again && !!count); // 数えのあいだ、済んだ音は薄く
     if (counter.textContent !== String(count || '')) {
       counter.textContent = count || '';
-      counter.style.transform = `translate(${SIDE + Math.max(20, rows[0].first?.x ?? 0) * v.scale}px, ${mid(0)}px) translate(-50%, -50%)`;
+      counter.classList.toggle('small', again);
+      const [x, y] = countPlace(again, mark, lineX, mid(place0));
+      counter.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     }
     // 連打の数
     const sum = game.rolls.reduce((a, r) => a + r.hits, 0);

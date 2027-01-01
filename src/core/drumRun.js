@@ -42,14 +42,37 @@ export function makeCues(chart, count) {
   ].sort((a, b) => a.s - b.s || (a.main ? 0 : 1) - (b.main ? 0 : 1));
 }
 
-/** 並びを、いまから少し先の分だけ順に取り出す。time(s) は速さを変えると変わるので、取り出すときに読む */
+/**
+ * 一時停止のあとの数え。止めたところ（曲の秒 stop）のすぐ前の拍で数え終わるように、その 1 小節前から流す
+ * （拍の途中で止めても、数字は曲の拍の上で替わる）。はじめの数えのあいだに止めたら、はじめの数え（count そのもの）をやり直す
+ * @returns countIn と同じ形 { from, end, beats: [{ s, left }] }
+ */
+export function resumeCount(chart, count, stop) {
+  if (stop < count.end - 1e-6) return count;
+  const { beats, perBar: n } = chart;
+  const beat = count.beats[1].s - count.beats[0].s;
+  const i = Math.max(0, beats.findLastIndex((s) => s <= stop + 1e-6));
+  const at = (k) => (k < 0 ? beats[0] + k * beat : beats[k]); // 曲の始まる前にも拍を延ばす
+  const list = Array.from({ length: n }, (_, k) => ({ s: at(i - n + k), left: n - k }));
+  return { from: list[0].s, end: beats[i], beats: list };
+}
+
+/**
+ * 並びを、いまから少し先の分だけ順に取り出す。time(s) は速さを変えると変わるので、取り出すときに読む
+ * take.seek(s) で、曲の s 秒から取り出し直す
+ */
 export function cueQueue(cues, time) {
   let next = 0;
-  return (until) => {
+  const take = (until) => {
     const from = next;
     while (next < cues.length && time(cues[next].s) < until) next++;
     return cues.slice(from, next);
   };
+  take.seek = (s) => {
+    const i = cues.findIndex((c) => c.s >= s - 1e-6);
+    next = i < 0 ? cues.length : i;
+  };
+  return take;
 }
 
 /** 同時に鳴らす数の上限。旋律には席を残しておく。take(始まり, 終わり, 旋律か) → 鳴らしてよいか */

@@ -1648,6 +1648,124 @@ await scenario('太鼓ビート：途中で難しさと速さを変えても、�
   expect(db.gen.drum.level === 'hard' && db.mode.drum.rate === 1.2, '変えた設定が次に残らない');
 }, 120);
 
+const drumPaused = () => page.evaluate(() => window.__drum.paused() && !document.querySelector('.drum-pause').hidden);
+const drumGoing = () => page.evaluate(() => !window.__drum.paused() && document.querySelector('.drum-pause').hidden && !document.querySelector('.drum-pad').inert);
+const pauseClick = (label) => page.evaluate((t) => [...document.querySelectorAll('.drum-pause .row .btn')].find((b) => b.textContent.startsWith(t)).click(), label);
+
+for (const [view, how] of [['lane', '流れる丸'], ['score', '楽譜']]) {
+  await scenario(`太鼓ビート（一時停止）：${how}で、止めて 3 秒待って続けても、最後までフルコンボで自己ベストに入る`, async () => {
+    await openDrum(drumStore({ view }));
+    await page.evaluate(() => {
+      window.__sounds = 0;
+      for (const C of [AudioScheduledSourceNode, AudioBufferSourceNode]) {
+        if (!Object.hasOwn(C.prototype, 'start')) continue;
+        const own = C.prototype.start;
+        C.prototype.start = function (...a) { window.__sounds++; return own.apply(this, a); };
+      }
+    });
+    await drumBot();
+    await page.waitForFunction(() => window.__drum.game.score().judged >= 9, { timeout: 30000 });
+    const state = () => page.evaluate(() => ({ sounds: window.__sounds, at: window.__drum.heard(), score: JSON.stringify(window.__drum.game.score()) }));
+    await page.keyboard.press('Escape');
+    expect(await drumPaused(), 'Esc で止まらない');
+    expect(await page.evaluate(() => document.activeElement.textContent.startsWith('つづける')), '「つづける」が選ばれていない');
+    const a = await state();
+    expect(a.sounds > 10, `音を数えられていない ${a.sounds}`);
+    for (const k of ['f', 'd', 'j', 'k']) await page.keyboard.press(k);
+    await page.evaluate(() => {
+      for (const kind of ['don', 'ka']) window.__drum.press(kind);
+      const r = document.querySelector('.dp-face').getBoundingClientRect();
+      document.querySelector('.dp-face').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1, pointerType: 'touch' }));
+    });
+    await sleep(3000);
+    const b = await state();
+    expect(JSON.stringify(a) === JSON.stringify(b), `止まっているあいだに何か起きた\n${JSON.stringify(a)}\n${JSON.stringify(b)}`);
+    if (view === 'lane') await pauseClick('つづける');
+    else await page.keyboard.press('Enter');
+    expect(await waitFor(drumGoing, 3000), '続かない');
+    const plan = await page.evaluate(() => window.__drum.plan());
+    expect(plan.beats.map((x) => x.left).join('') === '4321' && plan.end <= a.at && a.at - plan.from < 1.3 * (plan.end - plan.from), `数え ${JSON.stringify(plan)} 止めたところ ${a.at}`);
+    // 数えのあいだに止めても、同じ数えのはじめから
+    await page.waitForFunction((s) => window.__drum.heard() > s, {}, plan.beats[1].s);
+    if (view === 'score') expect(['3', '2', '1'].includes(await text('.ds-count')), `楽譜に数字が無い ${await text('.ds-count')}`);
+    await page.keyboard.press('p');
+    expect(await drumPaused(), 'P で止まらない');
+    expect((await state()).score === a.score, '数えのあいだに点や Miss が付いた');
+    await page.keyboard.press('p');
+    expect(await waitFor(drumGoing, 3000), 'P で続かない');
+    expect(JSON.stringify(await page.evaluate(() => window.__drum.plan())) === JSON.stringify(plan), '数えのはじめに戻らない');
+    expect(await drumDone(80000), '曲が終わらない');
+    expect(((await text('.result h2')) ?? '').includes('フルコンボ'), `見出し ${await text('.result h2')} ${await text('.tiles')}`);
+    expect((await drumSaved()).records['drum|twinkle|easy|1.2'] > 10000, '自己ベストに入らない');
+  }, 120);
+}
+
+await scenario('太鼓ビート（一時停止）：ボタン・札の 3 つのボタン・Space。画面を離れると自動で止まる', async () => {
+  await openDrum(drumStore({ rate: 1 }));
+  await page.click('.pausebtn');
+  expect(await drumPaused(), 'ボタンで止まらない');
+  expect((await text('.drum-pause .pause-song')) === (await text('.drum-title')), '札に曲名が無い');
+  // 札の中の速さは、いまの帯と同じもの
+  await page.$eval('.drum-pause [data-tool="rate"] .dial-btn', (e) => e.click());
+  expect((await text('.drum-pause [data-tool="rate"] b')) === '0.8倍' && (await toolText('rate')) === '0.8倍', '札で速さが変わらない');
+  await page.$eval('.drum-pause [data-tool="rate"] .dial-btn:last-child', (e) => e.click());
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Space');
+  expect(await waitFor(drumGoing, 3000), 'Space で続かない');
+  // 画面を離れる
+  await drumNext('don');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(await drumPaused(), '離れても止まらない');
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await sleep(300);
+  expect((await drumPaused()) && (await page.evaluate(() => document.body.dataset.phase)) === 'run', '戻ったときに札が出ていない');
+  // はじめから
+  await page.evaluate(() => { window.__old = window.__drum.game; });
+  await pauseClick('はじめから');
+  await page.waitForFunction(() => window.__drum.game !== window.__old && document.body.dataset.phase === 'run');
+  expect((await drumGoing()) && (await page.evaluate(() => window.__drum.game.score().judged)) === 0, 'はじめからにならない');
+  await drumNext('don');
+  await page.keyboard.press('f');
+  await page.keyboard.press('Escape');
+  await pauseClick('やめる');
+  expect(await drumDone(3000), 'やめても結果にならない');
+  expect((await text('.result h2')) === '途中までの結果', `見出し ${await text('.result h2')}`);
+});
+
+await scenario('太鼓ビート（一時停止）：どの画面の大きさでも、ボタンと札が収まり、帯の中で重ならない', async () => {
+  const bad = [];
+  try {
+    for (const [name, width, height] of [...SIZES, ['小さいスマホ', 360, 640]]) {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await openDrum(drumStore());
+      await page.keyboard.press('Escape');
+      expect(await drumPaused(), `${name}：止まらない`);
+      bad.push(...await page.evaluate((who) => {
+        const box = (e) => e.getBoundingClientRect();
+        const seen = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length);
+        const out = seen('.runbar button, .drum-pause .card, .drum-pause button').filter((e) => { const r = box(e); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; }).map((e) => `${who}：はみ出し ${e.className}`);
+        const p = box(document.querySelector('.pausebtn'));
+        if (p.width < 42 || p.height < 42) out.push(`${who}：ボタンが小さい ${p.width}×${p.height}`);
+        for (const e of seen('.runbar > :not(.pausebtn), .runbar .run-tools > *')) {
+          const r = box(e);
+          if (e.matches('.run-tools')) continue;
+          if (r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top) out.push(`${who}：重なり ${e.className}`);
+        }
+        return out;
+      }, name));
+    }
+    expect(!bad.length, bad.join('\n'));
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
+});
+
 await scenario('太鼓ビート（楽譜）：段が送られ、弾いている段は書き換わらず、判定の色が付く', async () => {
   await page.setViewport({ width: 390, height: 760, deviceScaleFactor: 1 });
   try {

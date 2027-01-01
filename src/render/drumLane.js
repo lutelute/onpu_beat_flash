@@ -183,12 +183,14 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
     // 見えている音を集めて、遠いほうから描く（手前の音ほど上）
     const seen = [];
     for (const n of game.singles) {
-      if (n.judged && n.grade !== 'miss') continue;
+      if (n.judged && (n.old || n.grade !== 'miss')) continue; // old = 一時停止の前に済んだ音
       const x = xOf(n.item.s);
       if (x > -reach && x < w + reach) seen.push({ x, n });
     }
     for (const roll of game.rolls) {
-      const x = xOf(roll.item.s);
+      const from = roll.from ?? roll.item.s; // 途中で止めた連打は、残りだけ
+      if (from >= roll.item.end) continue;
+      const x = xOf(from);
       const x2 = xOf(roll.item.end);
       if (x2 > -reach && x < w + reach) seen.push({ x, x2, roll });
     }
@@ -198,7 +200,7 @@ export function makeDrumLane({ L, barSec, phrases = [] }) {
     for (const { x, n } of seen) if (n?.judged) drawGone(x, n);
     fx.front(t, col);
     for (const { x, x2, n, roll } of seen) {
-      if (roll) drawRoll(x, x2, roll, now >= roll.item.s && now <= roll.item.end);
+      if (roll) drawRoll(x, x2, roll, now >= (roll.from ?? roll.item.s) && now <= roll.item.end);
       else if (!n.judged) drawNote(x, n.item.kind, n.item.big, false);
     }
     fx.rolls(t, col);

@@ -35,6 +35,7 @@ export function drumPad({ L, onHit }) {
     m.animate([{ opacity: 0.45, transform: still ? 'none' : 'scale(0.6)' }, { opacity: 0, transform: still ? 'none' : 'scale(1.1)' }], { duration: 150, easing: 'ease-out' });
   };
   const hit = (kind) => {
+    if (el.inert) return; // 一時停止のあいだ
     onHit(kind);
     flash(kind);
   };
@@ -58,7 +59,7 @@ export function drumPad({ L, onHit }) {
   L.on(rim, 'click', (e) => { if (e.detail === 0) hit('ka'); });
 
   L.on(window, 'keydown', (e) => {
-    if (typingInField(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (el.inert || typingInField(e) || e.metaKey || e.ctrlKey || e.altKey) return; // 止まっているあいだの Space・Enter は、札のもの
     const plain = e.key === ' ' || e.key === 'Enter';
     if (plain && e.target.closest?.('.runbar')) return; // 帯のボタンにいるときは、そのボタンのもの
     const kind = plain && e.target === rim ? 'ka' : KEYS[e.key.toLowerCase()];

@@ -15,6 +15,7 @@ let ports = null; // 素の音と残響の入り口（makeChain の dry・wet）
 let volume = 0.7;
 let noiseBuf = null;
 const live = new Set();
+const brief = new Set(); // 短い音（拍・太鼓・効果音）。ふだんは鳴り終わるまで任せ、stopSong のときだけ止める
 
 const freq = (midi) => 440 * 2 ** ((midi - 69) / 12);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -145,7 +146,7 @@ export function pianoVoice(ctx, dest, midi, t, d, vel = 0.8) {
   nz.start(t);
   nz.stop(t + 0.06);
   oscs.push(nz);
-  return { out, oscs, end: t + d + damp * 8 };
+  return { out, oscs, at: t, end: t + d + damp * 8 };
 }
 
 export function ensureAudio() {
@@ -184,7 +185,7 @@ function voice(midi, t, d, vel) {
 
 /** ほかの部品（録音した楽器 render/band.js）の音の出口：いまの音の処理と、素の音・残響の入り口。音を出せなければ null */
 export const soundPorts = () => (ensureAudio() ? ports : null);
-/** ほかの部品の声を、stopAll で止める仲間に入れる。v = { out, oscs, end: 消える時刻 } */
+/** ほかの部品の声を、stopAll で止める仲間に入れる。v = { out, oscs, at: 始まり, end: 消える時刻 } */
 export function joinVoice(v) {
   live.add(v);
   v.oscs[0].onended = () => live.delete(v);
@@ -337,23 +338,45 @@ export const audioNow = () => (ac ? ac.currentTime : performance.now() / 1000);
 /** アプリの高さのある音が静かになる時刻（audioNow の時計）。マイクはこの時刻まで聞かない。音量 0 なら 0 */
 export const audioQuietAt = () => (volume > 0 ? Math.max(quietVoice, quietTone) : 0);
 
-/** 鳴っている音を全部すばやく止める（次の問題に移るとき） */
-export function stopAll() {
-  if (!ac) return;
-  stopDrone();
-  const now = ac.currentTime;
-  for (const v of live) {
+/** 声をごく短く小さくして止める。まだ始まっていない（予約しただけの）ものは、鳴らさない */
+function hush(set, now) {
+  for (const v of set) {
     try {
-      v.out.gain.cancelScheduledValues(now);
-      v.out.gain.setTargetAtTime(0, now, 0.015);
-      for (const o of v.oscs) o.stop(now + 0.12);
+      const on = v.at <= now;
+      if (on) {
+        const { gain } = v.out;
+        // ふくらむ・消える途中の大きさから始める（ただ取り消すと、前の大きさに跳ねる）
+        if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now);
+        else gain.cancelScheduledValues(now);
+        gain.setTargetAtTime(0, now, 0.015);
+      }
+      for (const o of v.oscs) o.stop(on ? now + 0.12 : now);
     } catch {
       /* 止め済み */
     }
   }
-  live.clear();
+  set.clear();
+}
+
+/** 鳴っている音を全部すばやく止める（次の問題に移るとき）。短い効果音は、鳴り終わるまで任せる */
+export function stopAll() {
+  if (!ac) return;
+  stopDrone();
+  const now = ac.currentTime;
+  hush(live, now);
   quietVoice = Math.min(quietVoice, now + 0.12 + TAIL);
 }
+
+/** 曲を止める（一時停止）：stopAll に加えて、先まで予約した拍の音や、太鼓の音も止める */
+export function stopSong() {
+  stopAll();
+  if (ac) hush(brief, ac.currentTime);
+}
+const addBrief = (out, o, at) => {
+  const v = { out, oscs: [o], at };
+  brief.add(v);
+  o.onended = () => brief.delete(v);
+};
 
 /**
  * 音の処理を作り直す。iPhone・iPad は、マイクを開く前に作った音の処理には、マイクの音が流れてこなかったり、
@@ -371,6 +394,7 @@ export function restartAudio() {
   ports = null;
   master = null;
   drone = null;
+  brief.clear();
   quietVoice = 0;
   quietTone = 0;
   return ensureAudio();
@@ -389,6 +413,7 @@ function tone(f, t, { d = 0.12, peak = 0.1, type = 'sine', glide } = {}) {
   o.connect(g).connect(bus);
   o.start(t);
   o.stop(t + d * 1.5 + 0.05);
+  addBrief(g, o, t);
   // メトロノーム・拍子木のような短い音（0.1 秒未満）は数えない。リズムのゲームではちょうどその瞬間に
   // 弾くので、止めると答えられなくなる（すぐ消える音は聞き取りの側でも音として数えない）
   if (d >= 0.1) quietTone = Math.max(quietTone, t + d * 1.5 + TAIL);
@@ -483,6 +508,7 @@ export function taikoAt(kind, t, { big = false } = {}) {
     o.connect(g).connect(bus);
     o.start(at);
     o.stop(at + d * 1.6);
+    addBrief(g, o, at);
   }
   noiseHit(at, { f: 950, q: 0.7, d: 0.02, peak: 0.24 * k });
 }
@@ -503,4 +529,5 @@ function noiseHit(t, { f, q = 1, d = 0.08, peak = 0.2, type = 'bandpass' }) {
   src.connect(flt).connect(g).connect(bus);
   src.start(t);
   src.stop(t + d * 2 + 0.05);
+  addBrief(g, src, t);
 }
