@@ -1994,7 +1994,7 @@ for (const [view, how, song, n] of [['lane', '流れる丸', 'farandole', 4], ['
     const store = drumStore({ view, song });
     store.records = { [`drum|${song}|easy|1.2`]: 999999, [`drumdone|${song}|easy`]: 2 };
     await openDrum(store, false);
-    expect(((await text('.song-full')) ?? '').includes('原曲の全部のパートが入っています'), `印の説明が無い ${await text('.song-full')}`);
+    expect(((await text('.song-full')) ?? '').includes('もとの楽譜の全部のパートが入っています'), `印の説明が無い ${await text('.song-full')}`);
     expect(((await text('main')) ?? '').includes('まだ記録なし'), '前の短い形の自己ベストが出ている');
     await runDrum();
     const r = await page.evaluate(() => ({ tone: window.__drum.tone, insts: new Set(window.__drum.tune.score.notes.map((x) => x.inst)).size, bytes: window.__cutBytes() }));

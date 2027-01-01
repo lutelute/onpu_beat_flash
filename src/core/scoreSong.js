@@ -119,7 +119,7 @@ function plainBack(notes) {
 /** 楽器の並び → 一覧の印の種類 */
 export const fullOf = (insts) => (insts.join() === 'piano' ? 'piano' : insts.join() === 'pipeorgan' ? 'organ' : 'all');
 /** 印の説明 */
-export const FULL_NOTE = { all: '原曲の全部のパートが入っています', piano: 'ピアノの楽譜どおり', organ: 'オルガンの楽譜どおり' };
+export const FULL_NOTE = { all: 'もとの楽譜の全部のパートが入っています', piano: 'ピアノの楽譜どおり', organ: 'オルガンの楽譜どおり' };
 
 /**
  * @param data 読んだ json
