@@ -85,6 +85,16 @@ test('余韻：ジムノペディのはじめの 6 秒を、0.25 秒ごとの大
     console.log(`${id}：${out.join(' ')}`);
   }
 });
+// 全パートの無い 7 曲と、和音を直した歌から（大きさは「いままでの曲」と同じ決まり：旋律が伴奏より 5dB 以上小さくない・割れない）
+test('和音を直した曲の大きさ', async () => {
+  const bad = [];
+  for (const r of await all(['donau-sazanami', 'spring-mendel', 'amaryllis', 'surprise', 'ifudodo', 'toysoldier', 'csikos', 'kojo', 'sakura', 'edo-komori', 'kaminomiko', 'mori-e'], {})) {
+    const line = `${r.id}：全体 ${r.all}（${(r.all - TARGET).toFixed(1)}）、旋律−伴奏 ${(r.main - r.back).toFixed(1)}、最大 ${r.peak.toFixed(2)}`;
+    console.log(line);
+    if (!(Math.abs(r.all - TARGET) <= 3.5 && r.main - r.back > -5 && r.peak <= 0.98 && !r.quiet.length)) bad.push(line);
+  }
+  assert.deepEqual(bad, []);
+});
 // 直したあとに見直す曲
 const AGAIN = ['aria-g', 'bodaiju', 'brahms-komori', 'clair', 'donau', 'gymnopedie', 'jeteveux', 'jupiter', 'kanpai', 'moonlight1', 'morning', 'nocturne', 'pathetique', 'salut', 'serenade', 'traumerei', 'wakare', 'yume3', 'genso', 'hungrhap2', 'masu', 'eiyu', 'flowers', 'anitra'];
 test('大きさの見直し', () => check(AGAIN));

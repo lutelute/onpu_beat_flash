@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { arrange, instsOf } from '../../src/core/arrange.js';
 import { cutsOf } from '../../src/core/bandCuts.js';
-import { drumChart, stars } from '../../src/core/drumChart.js';
+import { drumChart, layoutOf, stars } from '../../src/core/drumChart.js';
 import { countIn } from '../../src/core/drumRun.js';
 import { SCORES } from '../../src/data/scores.js';
 import { INDEX, fullSong } from '../lib/scores.js';
@@ -112,6 +112,68 @@ test('表：src/data/scores.js に書く数', () => {
     for (const e of events) { on = on.filter((x) => x.s + x.d > e.s); on.push(e); most = Math.max(most, on.length); }
     const list = ['easy', 'normal', 'hard', 'expert'].map((l) => stars(song, l));
     console.log(`${id} ${Math.round(chart.length)} ${Math.round(chart.bpm)} ${list} ${SCORES[id]?.gain ?? 1} ${instsOf(events)} # 小節 ${song.bar} 数え ${countIn(chart, song).beats.length} 弱起 ${song.up.toFixed(2)} 回 ${chart.rounds} 音 ${events.length} 同時 ${most} 持つ ${(cuts.bytes / 1e6).toFixed(0)}MB（${cuts.list.length} 本・${cuts.most.toFixed(1)} 秒まで）`);
+  }
+});
+
+test('休み：どの楽器も、楽譜の上で鳴っていないところ（0.5 秒より長いもの）', () => {
+  for (const id of IDS) {
+    const song = fullSong(id);
+    const { at } = layoutOf(song);
+    const spans = [];
+    let end = 0;
+    for (const n of song.score.notes) {
+      const s = at(n.b);
+      if (s - end > 0.5) spans.push(`${end.toFixed(1)}〜${s.toFixed(1)}`);
+      end = Math.max(end, at(n.b + n.d));
+    }
+    if (spans.length) console.log(`${id}：${spans.join(' ')}`);
+  }
+});
+
+const TEN = ['aria-g', 'beet7-2', 'canon', 'denen', 'figaro', 'ieji', 'joy', 'mikansei', 'nacht', 'sym40', 'unmei', 'summer3'];
+test('旋律：弦の多い曲で、手がかりの旋律が、その小節でいちばん目立つ線か', () => {
+  for (const id of TEN) {
+    const song = fullSong(id);
+    const { notes } = song.score;
+    const lead = song.parts[0].notes;
+    const bad = [];
+    let good = 0;
+    let bare = 0;
+    for (let i = 0; i + 1 < song.barAt.length; i++) {
+      const [a, z] = [song.barAt[i], song.barAt[i + 1]];
+      const here = notes.filter((n) => n.b >= a - 1e-6 && n.b < z - 1e-6);
+      if (!here.length) continue;
+      const mine = lead.filter(([b]) => b >= a - 1e-6 && b < z - 1e-6);
+      if (!mine.length) { bare++; bad.push(`${i + 1}無`); continue; }
+      // 楽器ごとの上の線の目立ちかた：強さ × 長さ。重ねている楽器は足す。低音の楽器は旋律に数えない
+      const lines = new Map();
+      for (const n of here) {
+        if (['cbass', 'timp', 'tuba'].includes(n.inst)) continue;
+        const key = `${n.b.toFixed(3)} ${n.m % 12}`;
+        const x = lines.get(key) ?? { b: n.b, pc: n.m % 12, w: 0, top: 0 };
+        x.w += (n.v / (n.main ? 1.12 / 0.78 : 1)) ** 1.5 * Math.min(1.5, 0.3 + n.d); // 旋律の印で上げてあるぶんは戻してくらべる
+        x.top = Math.max(x.top, n.m);
+        lines.set(key, x);
+      }
+      const all = [...lines.values()].map((x) => ({ ...x, w: x.w * (1 + Math.max(0, x.top - 60) / 24) }));
+      const isLead = (x) => mine.some(([b, , m]) => Math.abs(b - x.b) < 0.02 && m % 12 === x.pc);
+      // 同時に鳴り始める音のうち、いちばん目立つものが旋律か
+      let hit = 0;
+      let n = 0;
+      for (const [b, , m] of mine) {
+        const same = all.filter((x) => Math.abs(x.b - b) < 0.02);
+        if (!same.length) continue;
+        n++;
+        const top = same.reduce((p, x) => (x.w > p.w ? x : p));
+        const me = same.find((x) => x.pc === m % 12);
+        if (me && me.w >= 0.6 * top.w) hit++;
+      }
+      // ほかの線のほうが、ずっとよく動いていないか
+      const other = new Set(all.filter((x) => !isLead(x) && x.top >= 60).map((x) => x.b.toFixed(2))).size;
+      if (n && hit / n >= 0.6) good++;
+      else bad.push(`${i + 1}（${hit}/${n}、ほか ${other}）`);
+    }
+    console.log(`${id}：${song.barAt.length - 1} 小節のうち合う ${good}、旋律の無い小節 ${bare} ／${bad.slice(0, 30).join(' ')}`);
   }
 });
 
