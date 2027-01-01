@@ -45,7 +45,7 @@ export function makeDrumLane({ L, barSec }) {
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lay = laneLayout(w, h);
+    lay = laneLayout(w, h, gaps);
     pps = goal = flowSpeed(lay, barSec, gaps);
   };
   const watch = new ResizeObserver(resize);
@@ -200,6 +200,7 @@ export function makeDrumLane({ L, barSec }) {
         ctx.strokeStyle = e.kind === 'don' ? col.don : col.ka;
         ctx.stroke();
       }
+      ctx.globalAlpha = 1;
     }
     pops = pops.filter((e) => t - e.at < POP).slice(-1); // いちばん新しいものだけ
     for (const e of pops) {
@@ -266,8 +267,9 @@ export function makeDrumLane({ L, barSec }) {
     }
     if (showWords) {
       let right = Infinity;
-      for (const { x, n, roll } of seen) {
-        if (roll) drawWord(roll.item.word, x + lay.word * 1.5, right - x);
+      for (const { x, x2, n, roll } of seen) {
+        // 連打の字は、帯が通り過ぎるまで左の端にとどまる
+        if (roll) { if (x2 > lay.word * 4) drawWord(roll.item.word, Math.max(x + lay.word * 1.5, lay.word * 3), right - x); }
         else if (!n.judged) drawWord(n.item.word, x, right - x);
         right = x;
       }
@@ -277,7 +279,7 @@ export function makeDrumLane({ L, barSec }) {
     }
     drawEffects(t);
     drawScore(t, score);
-    if (count) text(String(count), w * 0.56, lay.y, lay.band * 0.95, col.ink, { edge: col.paper });
+    if (count) text(String(count), hitX, lay.y + 1, r * 1.7, col.ink); // 叩く場所の丸の中（まだ何も重ならない）
     // 曲の進み具合（いちばん下の細い線）
     ctx.fillStyle = col.pit;
     ctx.fillRect(0, lay.h - 4, w, 4);

@@ -16,7 +16,9 @@ import { makeTempo } from '../core/tempoMap.js';
 import { cardOf } from '../generators/rhythmPattern.js';
 import { makeDrumLane } from '../render/drumLane.js';
 import { drumPad } from '../ui/drumPad.js';
+import { icon } from '../ui/icons.js';
 import { runTools } from '../ui/runTools.js';
+import { openSongPicker } from '../ui/songPicker.js';
 import { toast } from '../ui/toast.js';
 import { liveSteps, phase, resultScreen, setupScreen, shareButton } from './common.js';
 import { loadShelf } from './drumSongs.js';
@@ -24,7 +26,7 @@ import { rhythmCards } from './rhythmCards.js';
 import { readShared } from './share.js';
 import { AHEAD, BPM } from './tapCommon.js';
 
-const RATES = [{ id: 0.6, label: 'ゆっくり' }, { id: 0.8, label: 'すこしゆっくり' }, { id: 1, label: 'ふつう' }, { id: 1.2, label: 'はやい' }];
+const RATES = [{ id: 0.6, label: 'ゆっくり' }, { id: 0.8, label: 'すこし\u200bゆっくり' }, { id: 1, label: 'ふつう' }, { id: 1.2, label: 'はやい' }];
 const RATE_STEPS = RATES.map(({ id }) => ({ id, label: `${id.toFixed(1)}倍` }));
 const DELAY_STEP = 0.03; // 音の遅れは揺れるので、これより大きく変わったときだけ読み直す（秒）
 
@@ -81,7 +83,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
   open();
 
   // ---------------- 始める前 ----------------
-  function setup() {
+  function setup(picking = false) {
     const L = life.child();
     const card = h('section', { class: 'card song-card', 'aria-label': '曲' });
     const fields = () => {
@@ -102,10 +104,21 @@ export async function mountDrum(root, { game, gen, life, query }) {
           h('div', { class: 'song-facts' },
             h('span', { class: 'song-stars', 'aria-label': `むずかしさ ${chart.stars}` }, starText(chart.stars)),
             h('span', {}, fmtTime(chart.length / ms.rate)),
-            h('span', {}, `♩ = ${Math.round(chart.bpm * ms.rate)}`))));
+            h('span', {}, `♩ = ${Math.round(chart.bpm * ms.rate)}`))),
+        h('button', { type: 'button', class: 'btn songpick-open', onclick: pick }, h('span', { class: 'ico', html: icon('song') }), '曲を選ぶ'));
     };
+    const pick = () => openSongPicker({
+      life: L, shelf, level: gs.level, current: () => ms.song,
+      onPick: (id) => { if (id !== ms.song) saveMode({ song: id, part: 'auto' }); },
+      // 曲が替わると、項目（叩くパート）と自己ベストも変わるので、画面ごと作り直す
+      onClose: () => {
+        L.end();
+        setup();
+        root.querySelector('.songpick-open').focus({ preventScroll: true });
+      },
+    });
     setupScreen({
-      root, game, gen, modeFields: fields, L, modeTitle: '遊び方',
+      root, game, gen, modeFields: fields, L, modeTitle: '遊び方', genTitle: '譜面',
       get: () => ({ gs, ms }),
       set: (p) => {
         if (p.gs) saveGen(p.gs);
@@ -121,6 +134,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
     });
     drawCard();
     root.querySelector('.lead').after(card);
+    if (picking) pick();
   }
 
   // ---------------- 叩く ----------------
@@ -305,13 +319,13 @@ export async function mountDrum(root, { game, gen, life, query }) {
       badge: isNew ? '自己ベスト更新' : null,
       tiles: [
         ['点', points.toLocaleString('ja-JP'), 'wide'],
-        ['正確さ', `${score.accuracy}%`, score.accuracy >= 90 ? 'ok' : ''],
-        ['最大コンボ', `${score.maxStreak}`, ''],
+        ['正確さ', `${score.accuracy}%`, `third ${score.accuracy >= 90 ? 'ok' : ''}`],
+        ['最大コンボ', `${score.maxStreak}`, 'third'],
+        ['連打', `${score.rollHits}`, 'third'],
         ['Perfect', `${tally.perfect}`, 'dim'],
         ['Great', `${tally.great}`, 'dim'],
         ['Good', `${tally.good}`, 'dim'],
         ['Miss', `${tally.miss}`, tally.miss ? 'ng' : 'dim'],
-        ['連打', `${score.rollHits}`, 'dim'],
       ],
       body: [note ? h('p', { class: 'notice' }, note) : null, leanRow].filter(Boolean),
       primary: ['もう一度', run],
@@ -326,7 +340,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
           mean: sum.hits >= 8 ? sum.mean : null,
         }),
       } : null,
-      secondary: [['設定を変える', setup]],
+      secondary: [['曲を選ぶ', () => setup(true)], ['設定を変える', () => setup()]],
       foot: [
         h('span', {}, changed ? '途中で難しさか速さを変えたので、自己ベストには入りません' : `自己ベスト: ${best == null ? '—' : `${best.toLocaleString('ja-JP')} 点`}`),
         tune.own ? null : shareButton(game, gs, ms, null),

@@ -5,6 +5,8 @@ import { SONGS } from '../src/core/songs.js';
 import { BOOK } from '../src/data/songbook.js';
 import { bookSong } from '../src/core/songbook.js';
 import { DRUM_LEVELS, drumChart, feelOf, stars } from '../src/core/drumChart.js';
+import { countIn } from '../src/core/drumRun.js';
+import { BIG, flowSpeed, gapsOf, laneLayout } from '../src/core/drumFlow.js';
 import { FEEL_KIT } from '../src/core/drumFeel.js';
 import { makeDrumGame } from '../src/core/drumGame.js';
 import { cardOf } from '../src/generators/rhythmPattern.js';
@@ -29,6 +31,31 @@ const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 test('全曲の譜面：作るのが遅すぎない。2 回作っても同じ', () => {
   assert.ok(took < 10000, `${Math.round(took)} ミリ秒`);
   for (const song of ALL) for (const level of LEVELS) assert.deepEqual(drumChart(song, { level }), charts.get(song)[level], song.title);
+});
+
+test('全曲の数え：はじめの叩く音より前に数え終わり、拍が曲へつながる。3 拍より短い拍子は 2 小節ぶん', () => {
+  each((chart, song, level) => {
+    if (level !== 'hard') return;
+    const c = countIn(chart, song);
+    assert.ok(c.from < 0, song.id);
+    assert.equal(c.beats.length, chart.perBar < 3 ? chart.perBar * 2 : chart.perBar, song.id);
+    assert.equal(c.beats.at(-1).left, 1);
+    assert.ok(c.end <= chart.notes[0].s + 1e-6, `${song.id} 数え終わり ${c.end}、はじめの音 ${chart.notes[0].s}`);
+    assert.ok(Math.abs(c.end - c.beats.at(-1).s - (chart.beats[1] - chart.beats[0])) < 1e-6, song.id);
+  });
+});
+
+test('全曲のレーン：となりの音の中心が手前の音の半径より離れ、0.85 秒より先まで見える', () => {
+  each((chart, song, level) => {
+    const gaps = gapsOf(chart.notes);
+    const bar = chart.perBar * (chart.beats[1] - chart.beats[0]);
+    for (const [w, h] of [[358, 325], [328, 250], [804, 172], [1140, 360], [1320, 410], [320, 200]]) {
+      const l = laneLayout(w, h, gaps);
+      const pps = flowSpeed(l, bar, gaps);
+      for (const { gap, big } of gaps) assert.ok(gap * pps > l.r * (big ? BIG : 1), `${song.id} ${level} ${w}×${h}`);
+      assert.ok((w - l.hitX) / pps > 0.85, `${song.id} ${level} ${w}×${h} ${((w - l.hitX) / pps).toFixed(2)} 秒`);
+    }
+  });
 });
 
 test('全曲の譜面：時刻の順・間隔の下限・連打のあいだは空く。終わりは大きいドン', () => {

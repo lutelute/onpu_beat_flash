@@ -1,7 +1,6 @@
 // 太鼓ビートの、画面に触らない部分：面の決め方・数え・鳴らす順・結果のまとめ
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SONGS } from '../src/core/songs.js';
 import { BOOK } from '../src/data/songbook.js';
 import { bookSong } from '../src/core/songbook.js';
 import { drumChart } from '../src/core/drumChart.js';
@@ -28,16 +27,7 @@ test('MIDI の面：割り当て → 打楽器のチャンネル → 白鍵と�
   assert.equal(sideOfHit(undefined), null); // マイクの音
 });
 
-test('数え：全曲で、はじめの叩く音より前に数え終わる。3 拍より短い拍子は 2 小節ぶん', () => {
-  for (const song of [...SONGS, ...BOOK.map(bookSong)]) {
-    const chart = drumChart(song, { level: 'hard' });
-    const c = countIn(chart, song);
-    assert.ok(c.from < 0, song.id);
-    assert.equal(c.beats.length, chart.perBar < 3 ? chart.perBar * 2 : chart.perBar, song.id);
-    assert.equal(c.beats.at(-1).left, 1);
-    assert.ok(c.end <= chart.notes[0].s + 1e-6, `${song.id} 数え終わり ${c.end}、はじめの音 ${chart.notes[0].s}`);
-    assert.ok(Math.abs(c.end - c.beats.at(-1).s - (chart.beats[1] - chart.beats[0])) < 1e-6, '数えから曲へ、拍がつながる');
-  }
+test('数え：弱起の曲は、弱起の音の前で数え終わる（全曲は drumAll.test.js）', () => {
   const up = BOOK.map(bookSong).find((s) => s.up === 1 && s.bar === 4);
   const chart = drumChart(up, { level: 'hard' });
   assert.ok(Math.abs(countIn(chart, up).end - chart.beats[3]) < 1e-6, '4 拍子で 1 拍の弱起なら、3 拍めまでで数え終わる');

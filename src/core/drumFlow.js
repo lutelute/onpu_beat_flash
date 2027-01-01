@@ -2,9 +2,16 @@
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export const BIG = 1.45; // 大きい音の倍率
 
-/** レーンの置き方。上から：ゲージ → 判定の字とコンボ → 音の流れる帯 → 口で言うリズム */
-export function laneLayout(w, h) {
-  const r = clamp(Math.min(w * 0.055, h * 0.125), 15, 34);
+const APART = 1.08; // となりの音の中心を、手前の音の半径のこの倍より離す
+const needOf = (gaps) => gaps.reduce((m, { gap, big }) => Math.max(m, ((big ? BIG : 1) * APART) / gap), 0);
+
+/**
+ * レーンの置き方。上から：ゲージ → 判定の字とコンボ → 音の流れる帯 → 口で言うリズム
+ * 音の細かい曲では、1 秒ほど先まで見えるように、音を少し小さくする
+ */
+export function laneLayout(w, h, gaps = []) {
+  const full = clamp(Math.min(w * 0.06, h * 0.125), 15, 36);
+  const r = clamp((w * 0.8) / Math.max(1e-6, needOf(gaps)), Math.min(full, 14), full);
   const gauge = { x: 14, y: clamp(h * 0.05, 8, 20), w: w - 28, h: clamp(h * 0.05, 8, 16) };
   const line = clamp(h * 0.12, 20, 40); // 判定の字の行の高さ
   const word = clamp(r * 0.72, 12, 20);
@@ -20,9 +27,7 @@ export function laneLayout(w, h) {
  */
 export function flowSpeed({ w, hitX, r }, barSec, gaps) {
   const bars = clamp(1.8 + ((w - 390) / 700) * 1.2, 1.8, 3);
-  let pps = (w - hitX) / (bars * barSec);
-  for (const { gap, big } of gaps) pps = Math.max(pps, (r * (big ? BIG : 1) * 1.08) / gap);
-  return pps;
+  return Math.max((w - hitX) / (bars * barSec), r * needOf(gaps));
 }
 
 export const gapsOf = (notes) => notes.slice(1).map((n, i) => ({ gap: n.s - notes[i].s, big: notes[i].big }));

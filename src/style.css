@@ -1441,8 +1441,37 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; m
 .song-now small { color: var(--sub); font-size: 13px; }
 .song-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .song-stars { color: var(--t-drum); }
+.songpick-open { display: inline-flex; align-items: center; gap: 8px; color: var(--t-drum); font-weight: 700; } .songpick-open svg { width: 22px; height: 22px; display: block; }
+/* 曲を選ぶ画面：上にさがす欄と種類、下に一覧（一覧だけを送る） */
+body.picking { overflow: hidden; }
+.songpick { position: fixed; inset: 0; z-index: 15; display: flex; flex-direction: column; background: var(--bg); }
+.sp-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: calc(10px + env(safe-area-inset-top)) max(14px, calc((100vw - 900px) / 2)) 8px; box-shadow: 0 8px 16px -12px var(--lo); z-index: 1; }
+.sp-title { display: flex; align-items: center; gap: 12px; } .sp-title h2 { margin: 0; } .sp-total { margin-left: auto; font-size: 13px; color: var(--sub); white-space: nowrap; } .sp-total b { color: var(--ink); }
+.sp-tools { display: flex; gap: 8px; align-items: center; }
+.sp-search { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 14px; border: var(--edge); border-radius: 14px; background: var(--surface); box-shadow: var(--in-s); font-size: 16px; }
+.sp-tools .select { flex: none; width: auto; max-width: 9.5em; height: 44px; font-size: 14px; } .sp-tools .btn { flex: none; min-height: 44px; }
+.sp-shelves { display: flex; gap: 8px; overflow-x: auto; padding: 4px 4px 8px; margin: 0 -4px; scrollbar-width: none; }
+.sp-chip { flex: none; min-height: 38px; padding: 4px 14px; border: var(--edge); border-radius: 99px; background: var(--face); box-shadow: 2px 2px 5px var(--lo), -2px -2px 5px var(--hi); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.sp-chip.on { background: var(--surface); box-shadow: var(--in-s); color: var(--accent); font-weight: 800; }
+.sp-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px max(14px, calc((100vw - 900px) / 2)) calc(18px + env(safe-area-inset-bottom)); }
+.sp-status { margin: 6px 4px; font-size: 13px; color: var(--sub); }
+.songrow { display: flex; align-items: center; min-height: 58px; border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-height: auto 58px; }
+.songrow.now { background: var(--accent-soft); border-radius: 12px; }
+.sr-pick { flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 10px; padding: 6px 4px 6px 10px; border: 0; background: none; text-align: left; cursor: pointer; }
+.sr-text { flex: 1 1 0; min-width: 0; display: grid; line-height: 1.35; } .sr-text b { font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .sr-text small { font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-star { flex: none; width: 3em; text-align: right; font-size: 14px; font-weight: 800; color: var(--t-drum); font-variant-numeric: tabular-nums; }
+.sr-mark { flex: none; font-size: 11px; font-weight: 800; line-height: 1; padding: 5px 8px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); } .sr-mark:empty { display: none; } .sr-mark[data-done='full'] { background: var(--gold); color: #1f1d1a; }
+.sr-btn { flex: none; width: 44px; height: 48px; border: 0; background: none; color: var(--sub); font-size: 20px; line-height: 1; cursor: pointer; } .sr-play { font-size: 15px; } .sr-fav[aria-pressed='true'] { color: var(--t-battle); } .sr-play.on { color: var(--accent); }
+.songrow :focus-visible { outline-offset: -3px; border-radius: 12px; }
+.songpick .song-tools { margin: 20px 4px 0; }
+@media (max-width: 480px) { .sp-tools { flex-wrap: wrap; } .sp-search { flex: 1 0 100%; } .sp-tools .select { flex: 1 1 0; max-width: none; } .sp-tools .btn { min-width: 7em; } }
+.seg button[data-fk='rate'] { word-break: keep-all; padding-inline: 2px; } /* 「すこし｜ゆっくり」で折り返す */
+@media (max-height: 520px) { .sp-head { grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; padding-top: 5px; } .sp-title { grid-column: 1 / -1; grid-row: 1; } .sp-tools { grid-area: 2 / 1; width: 400px; } .sp-shelves { grid-area: 2 / 2; align-items: center; } .songrow { min-height: 54px; } }
 .lean-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; } .lean-row p { margin: 0; font-weight: 700; }
-.tile.wide { grid-column: span 2; }
+/* 結果の数字：点を 1 段め、正確さ・コンボ・連打を 2 段め、判定の 4 つを 3 段めに */
+.result .tiles:has(> .wide) { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 9px; }
+.tiles:has(> .wide) > .tile { grid-column: span 3; padding-inline: 2px; } .tiles:has(> .wide) > .tile.third { grid-column: span 4; } .tiles > .tile.wide { grid-column: 1 / -1; }
+@media (max-width: 480px) { .seg button[data-fk='level']:is([data-oid='easy'], [data-oid='normal'], [data-oid='hard'], [data-oid='expert']) { padding-inline: 0; font-size: 13px; white-space: nowrap; } }
 
 /* 始める前・結果・そのほかの画面：横長なら 2 列に並べて、下へ送る量を減らす */
 @media (min-width: 800px) and (min-aspect-ratio: 1) {
