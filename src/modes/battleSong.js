@@ -1,10 +1,10 @@
-// オトバトルの「曲」：設定の画面で、曲を選ぶ項目の下に置く部品（MIDI ファイルの読み込み・試し聞き・消す）
+// オトバトルの「曲」：設定の画面で、曲を選ぶ項目の下に置く部品（MIDI・楽譜のファイルの読み込み・試し聞き・消す）
 import { h } from '../ui/dom.js';
 import { toast } from '../ui/toast.js';
 import { ensureAudio } from '../render/audio.js';
 import { playTimeline, songEvents } from '../render/songPlayer.js';
-import { MAX_FILE_BYTES, parseMidi } from '../core/midiFile.js';
-import { planSong, songFromMidi } from '../core/songs.js';
+import { importButton } from '../ui/songImport.js';
+import { planSong } from '../core/songs.js';
 import { addSong, removeSong, songById } from '../core/songStore.js';
 
 /**
@@ -17,8 +17,7 @@ import { addSong, removeSong, songById } from '../core/songStore.js';
  */
 export function songTools({ song, plan, onPick, L, find = songById, about: say = null }) {
   let player = null;
-  const file = h('input', { type: 'file', accept: '.mid,.midi,.kar,.rmi,audio/midi,audio/x-midi', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true', onchange: () => file.files[0] && read(file.files[0]) });
-  const openBtn = h('button', { type: 'button', class: 'btn', onclick: () => file.click() }, 'MIDI ファイルを読み込む');
+  const load = importButton({ L, onSong: (s) => onPick(s.id) });
   const playBtn = h('button', { type: 'button', class: 'btn', onclick: listen }, '試し聞き');
   const delBtn = h('button', { type: 'button', class: 'linkbtn danger', onclick: () => {
     const s = find(song());
@@ -28,7 +27,7 @@ export function songTools({ song, plan, onPick, L, find = songById, about: say =
     onPick('twinkle');
   } }, 'この曲を消す');
   const about = h('p', { class: 'field-note' });
-  const el = h('div', { class: 'song-tools' }, h('div', { class: 'row' }, say ? null : playBtn, openBtn, file, delBtn), about);
+  const el = h('div', { class: 'song-tools' }, h('div', { class: 'row' }, say ? null : playBtn, load, delBtn), about);
 
   function refresh() {
     const s = find(song());
@@ -52,20 +51,6 @@ export function songTools({ song, plan, onPick, L, find = songById, about: say =
       player = null;
       playBtn.textContent = '試し聞き';
     });
-  }
-  async function read(f) {
-    file.value = '';
-    try {
-      if (f.size > MAX_FILE_BYTES) throw new Error('ファイルが大きすぎます（4MB まで）');
-      const s = songFromMidi(parseMidi(await f.arrayBuffer()), f.name);
-      if (!L.alive) return;
-      const kept = addSong(s);
-      const parts = s.parts.length > 1 ? `（${s.parts.length}パート。弾くのは「${s.parts[s.main].name}」）` : '';
-      toast(kept ? `「${s.title}」を読み込みました${parts}` : `「${s.title}」を読み込みました。この端末には保存できないので、閉じると消えます`, { ms: 5000 });
-      onPick(s.id);
-    } catch (e) {
-      toast(e?.message && /[ぁ-んァ-ン]/.test(e.message) ? e.message : 'このファイルは読めませんでした', { ms: 5000 });
-    }
   }
   refresh();
   return { el, refresh };

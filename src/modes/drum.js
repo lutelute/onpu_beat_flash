@@ -20,6 +20,7 @@ import { makeDrumScore } from '../render/drumScore.js';
 import { drumPad } from '../ui/drumPad.js';
 import { icon } from '../ui/icons.js';
 import { runTools } from '../ui/runTools.js';
+import { dropSongs, importButton } from '../ui/songImport.js';
 import { openSongPicker } from '../ui/songPicker.js';
 import { toast } from '../ui/toast.js';
 import { liveSteps, phase, resultScreen, setupScreen, shareButton } from './common.js';
@@ -110,8 +111,17 @@ export async function mountDrum(root, { game, gen, life, query }) {
             h('span', { class: 'song-stars', 'aria-label': `むずかしさ ${chart.stars}` }, starText(chart.stars)),
             h('span', {}, fmtTime(chart.length / ms.rate)),
             h('span', {}, `♩ = ${Math.round(chart.bpm * ms.rate)}`))),
-        h('button', { type: 'button', class: 'btn songpick-open', onclick: pick }, h('span', { class: 'ico', html: icon('song') }), '曲を選ぶ'));
+        h('button', { type: 'button', class: 'btn songpick-open', onclick: pick }, h('span', { class: 'ico', html: icon('song') }), '曲を選ぶ'),
+        h('div', { class: 'song-own' }, load));
     };
+    // 読み込んだら、その曲にして画面ごと作り直す（曲を選ぶ画面を開いていれば、いっしょに閉じる）
+    const loaded = (s) => {
+      saveMode({ song: s.id, part: 'auto' });
+      L.end();
+      setup();
+    };
+    const load = importButton({ L, onSong: loaded, cls: 'btn small' });
+    dropSongs({ L, onSong: loaded });
     const pick = () => openSongPicker({
       life: L, shelf, level: gs.level, current: () => ms.song,
       onPick: (id) => { if (id !== ms.song) saveMode({ song: id, part: 'auto' }); },

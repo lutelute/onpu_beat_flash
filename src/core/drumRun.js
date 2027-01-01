@@ -24,7 +24,8 @@ export function sideOfHit(hit, bindings = {}) {
  */
 export function countIn(chart, song) {
   const beat = chart.beats.length > 1 ? chart.beats[1] - chart.beats[0] : 60 / chart.bpm;
-  const first = song.up ? chart.music.find((n) => n.main)?.s ?? 0 : 0;
+  // 読み込んだ曲は、主旋律が前奏のあとから入ることがあるので、どれかの音が鳴る前に
+  const first = song.up ? (song.own ? chart.music[0] : chart.music.find((n) => n.main))?.s ?? 0 : 0;
   const end = chart.beats.findLast((s) => s <= first + 1e-6) ?? 0;
   const n = chart.perBar < 3 ? chart.perBar * 2 : chart.perBar;
   const beats = Array.from({ length: n }, (_, i) => ({ s: end - (n - i) * beat, left: n - i, accent: i % chart.perBar === 0 }));

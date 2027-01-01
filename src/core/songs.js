@@ -1,7 +1,7 @@
 // 曲（オトバトルの「曲」）：はじめから入っている曲と、読み込んだ MIDI ファイルを同じ形にし、
 // 敵の並び（いつ・どの音を出すか）と伴奏に直す。画面にも音にも保存にも触らない
 //
-// 曲 = { id, title, note, parts: [{ name, notes: [[拍, 長さ, 高さ], …] }], main: 主旋律の番号, tempos: [[拍, テンポ], …], fifths, bar: 1 小節の拍, own }
+// 曲 = { id, title, note, parts: [{ name, notes: [[拍, 長さ, 高さ], …] }], main: 主旋律の番号, tempos: [[拍, テンポ], …], fifths, bar: 1 小節の拍, own, barAt?: 小節の頭の拍（長さの変わる曲だけ）, up?: 弱起の拍 }
 // はじめから入っている曲は、作者の権利が切れた（または民謡の）旋律だけ。歌詞は使わない
 import { songScore, parseScore } from './melodies.js';
 import { guessFifths, spellMidi, staffQuestion } from './scales.js';
@@ -114,13 +114,32 @@ function melodyScore(p) {
   return named + (mean - 60) * 0.7 + Math.min(12, n / 20) - (overlap / n) * 25;
 }
 
-/** 拍子 → 1 小節の拍（四分音符で数える。6/8 なら 3）。分からないとき・半端なときは 4 */
+/** 拍子 → 1 小節の拍（四分音符で数える。6/8 なら 3）。3/8・7/8 のような半端なものは 2 小節ぶん。分からないときは 4 */
 function barOf(meter) {
-  const bar = meter ? (meter.num * 4) / meter.den : 4;
+  const one = meter ? (meter.num * 4) / meter.den : 4;
+  const bar = Number.isInteger(one) ? one : one * 2;
   return bar >= 2 && bar <= 8 && Number.isInteger(bar) ? bar : 4;
 }
 
-/** 読んだ MIDI（core/midiFile.js の parseMidi）→ 曲。弾ける音符が無ければ Error */
+const MAX_BARS = 5000;
+/**
+ * 頭の空白をどれだけ詰めるか（shift）と、小節の頭の拍の並び（barAt）
+ * はじめの小節が短い（弱起・小節の途中から始まる）か、途中で小節の長さが変わるときだけ barAt を返す
+ * @param lines 小節の頭と終わりの拍（楽譜のファイルだけ。MIDI には無いので、拍子で区切る）
+ */
+function barLines(lines, bar, start, end) {
+  const from = Math.floor(start);
+  const next = lines?.find((x) => x > from + 1e-3) ?? (Math.floor(from / bar) + 1) * bar;
+  const lead = Math.ceil(next - from - 1e-3); // 半拍の弱起などは、前に休みを足して、拍にそろえる
+  const shift = next - lead;
+  // 拍の途中の線（くり返しの中の、半拍の弱起など）は数えない。それで合わなくなる楽譜は、拍子で区切る
+  let at = lines ? [0, ...lines.map((x) => x - shift).filter((x) => x > 1e-3 && Math.abs(x - Math.round(x)) < 1e-3).map(Math.round)] : null;
+  if (!at || at.some((x, i) => i && x - at[i - 1] > Math.max(8, bar))) at = [0, lead];
+  while (at.at(-1) < end - shift - 1e-3 && at.length < MAX_BARS) at.push(at.at(-1) + bar);
+  return { shift, ...(at.some((x, i) => i && x - at[i - 1] !== bar) && { barAt: at, up: lead < bar ? lead : 0 }) };
+}
+
+/** 読んだ MIDI（core/midiFile.js の parseMidi）か楽譜（core/musicXml.js）→ 曲。弾ける音符が無ければ Error */
 export function songFromMidi(midi, fileName = '') {
   const parts = [];
   let total = 0;
@@ -131,11 +150,13 @@ export function songFromMidi(midi, fileName = '') {
     total += notes.length;
     parts.push({ name: tr.name || `パート ${parts.length + 1}`, notes });
   }
-  if (!parts.length) throw new Error('弾ける音符が入っていない MIDI ファイルです');
-  // 曲の頭の空白を詰める
+  if (!parts.length) throw new Error(`弾ける音符が入っていない${midi.score ? '楽譜' : ' MIDI ファイル'}です`);
+  // 曲の頭の空白を詰める。小節線の場所は変えない
+  const bar = barOf(midi.meter);
   const start = Math.min(...parts.map((p) => p.notes[0][0]));
-  const shift = Math.floor(start);
-  if (shift > 0) for (const p of parts) for (const x of p.notes) x[0] = round(x[0] - shift);
+  const end = parts.reduce((m, p) => p.notes.reduce((a, [b, d]) => Math.max(a, b + d), m), 0);
+  const { shift, ...lines } = barLines(midi.bars, bar, start, end);
+  if (shift) for (const p of parts) for (const x of p.notes) x[0] = round(x[0] - shift);
   const before = midi.tempos.filter((x) => x.t <= shift).at(-1) ?? midi.tempos[0];
   const tempos = [[0, round(before.bpm)], ...midi.tempos.filter((x) => x.t > shift).slice(0, 500).map((x) => [round(x.t - shift), round(x.bpm)])];
   const weights = new Array(12).fill(0);
@@ -143,9 +164,11 @@ export function songFromMidi(midi, fileName = '') {
   const f = midi.key?.fifths;
   let main = 0;
   parts.forEach((p, i) => { if (melodyScore(p) > melodyScore(parts[main])) main = i; });
-  const title = (fileName.replace(/\.(midi?|kar|rmi)$/i, '') || midi.title || '読み込んだ曲').slice(0, 60);
+  // MIDI の中の名前は、作ったソフトの名前などのことが多いのでファイル名を先に。楽譜は、書いてある題を先に
+  const named = fileName.replace(/\.(midi?|kar|rmi|musicxml|xml|mxl)$/i, '');
+  const title = ((midi.score ? midi.title || named : named || midi.title) || '読み込んだ曲').slice(0, 60);
   return {
-    id: `my-${hash(JSON.stringify(parts))}`, title, note: '読み込んだ曲', own: true, main, tempos, parts, bar: barOf(midi.meter),
+    id: `my-${hash(JSON.stringify(parts))}`, title, note: '読み込んだ曲', own: true, main, tempos, parts, bar, ...lines,
     fifths: f != null && Math.abs(f) <= 6 && f !== 0 ? f : guessFifths(weights), // 調号 0 は「書いていない」ことが多いので当て直す
   };
 }
@@ -159,12 +182,16 @@ export function checkSong(s) {
     .map((p) => ({ name: p.name, notes: p.notes.filter((x) => Array.isArray(x) && x.length === 3 && x.every(num) && x[0] >= 0 && x[1] > 0 && x[2] >= 0 && x[2] <= 127) }));
   if (parts.length !== s.parts.length || parts.some((p) => !p.notes.length)) return null;
   const tempos = (Array.isArray(s.tempos) ? s.tempos : []).filter((x) => Array.isArray(x) && num(x[0]) && num(x[1]) && x[1] >= 10);
+  const end = parts.reduce((m, p) => p.notes.reduce((a, [b, d]) => Math.max(a, b + d), m), 0);
+  const lines = Array.isArray(s.barAt) && s.barAt.length > 1 && s.barAt[0] === 0 && s.barAt.at(-1) >= end - 0.01
+    && s.barAt.every((x, i) => Number.isInteger(x) && (!i || (x > s.barAt[i - 1] && x - s.barAt[i - 1] <= 32)));
   return {
     id: s.id, title: s.title, note: '読み込んだ曲', own: true, parts,
     main: Number.isInteger(s.main) && parts[s.main] ? s.main : 0,
     tempos: tempos.length ? tempos : [[0, 120]],
     fifths: Number.isInteger(s.fifths) && Math.abs(s.fifths) <= 6 ? s.fifths : 0,
     bar: Number.isInteger(s.bar) && s.bar >= 2 && s.bar <= 8 ? s.bar : 4, // 2.8 までに読み込んだ曲には無い
+    ...(lines && { barAt: s.barAt, up: Number.isInteger(s.up) && s.up >= 0 && s.up <= s.barAt[1] ? s.up : 0 }),
   };
 }
 

@@ -143,7 +143,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose })
   const list = h('div', { class: 'sp-list', role: 'list', 'aria-label': '曲' });
   const tools = songTools({
     L, song: current, plan: () => ({}), find: (id) => shelf.song(id),
-    about: () => '著作権のある曲でも、ご自分の MIDI ファイルならこの端末の中だけで遊べます。',
+    about: () => '著作権のある曲でも、ご自分の MIDI（.mid）や楽譜（.musicxml・.mxl）のファイルなら、この端末の中だけで遊べます。',
     onPick: (id) => {
       onPick(id);
       all = shelf.list();
@@ -165,7 +165,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose })
 
   function say() {
     const left = all.filter((x) => !known.has(x.id)).length;
-    status.textContent = !shown.length ? (view.shelf === 'fav' ? '♡ を押した曲が、ここに並びます' : view.shelf === 'own' ? '下のボタンから MIDI ファイルを読み込むと、ここに並びます' : '当てはまる曲がありません')
+    status.textContent = !shown.length ? (view.shelf === 'fav' ? '♡ を押した曲が、ここに並びます' : view.shelf === 'own' ? '下のボタンから MIDI か楽譜のファイルを読み込むと、ここに並びます' : '当てはまる曲がありません')
       : view.sort === 'stars' && left ? `★を数えています…（あと ${left} 曲）` : search.value.trim() ? `${shown.length} 曲` : '';
     status.hidden = !status.textContent;
   }

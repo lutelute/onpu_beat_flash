@@ -9,7 +9,8 @@ import { globalSettings, getSettings, saveSettings, setGlobal } from '../core/st
 import { bindPad, DRUMS, EMPTY_PADS, drumFor } from '../core/beatPads.js';
 import { audioNow, drumAt, playEvents } from '../render/audio.js';
 
-export function midiPanel(life, inline = false) {
+/** tip = そのゲームでの弾き方・叩き方（1 行） */
+export function midiPanel(life, inline = false, tip = '') {
   const summary = h('summary');
   const section = h('details', { class: 'midi-launch' }, summary);
   const connect = (on, direct = false) => {
@@ -91,7 +92,7 @@ export function midiPanel(life, inline = false) {
     h('p', { class: 'midi-url' }, h('code', {}, appUrl())),
     h('button', { type: 'button', class: 'btn small', onclick: copy }, 'この画面のアドレスをコピー'),
     h('p', {}, '別のピアノアプリで音が出ても、この画面に「受信」が出なければ信号は届いていません。'));
-  const box = h('div', { class: 'device-box midi-box' }, line, steps, controls, source, note, learn, help);
+  const box = h('div', { class: 'device-box midi-box' }, tip ? h('p', { class: 'midi-tip' }, tip) : null, line, steps, controls, source, note, learn, help);
   if (inline) {
     section.append(box);
     if (takeArrived()) section.open = true;

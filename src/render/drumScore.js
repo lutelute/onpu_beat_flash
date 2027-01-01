@@ -151,7 +151,7 @@ export function makeDrumScore({ L, chart }) {
       const stave = lineStave(x, v.up - 60, w).setBegBarType(BarlineType.NONE);
       if (last) stave.setEndBarType(BarlineType.END);
       if (!k && v.wide) stave.addClef('percussion');
-      if (m.sig) stave.addTimeSignature(`${m.len}/4`);
+      if (m.sig) stave.addTimeSignature(`${m.meter}/4`);
       stave.setContext(c).draw();
       drawMeasure({ row, svg, under, c, m, stave, x0: x, x1: x + w, spans });
       x += w;

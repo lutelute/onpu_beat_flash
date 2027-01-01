@@ -89,7 +89,7 @@ function writeBeat(notes, offs) {
  * 音の並び → 小節ごとの書き方
  * @param notes    譜面の音（時刻の順）。{ b: 拍, cell, kind, big, endB?: 連打の終わりの拍 } と、持ち主の好きなもの
  * @param measures [{ b: 小節の頭の拍, len: 拍の数 }]
- * @returns [{ b, len, sig: 拍子が変わった（はじめも）, items: [{ at: 小節の頭からの場所, ticks, tuplet, group: 拍の番号, rest?, notes?: [もとの音], roll?, tied? }] }]
+ * @returns [{ b, len, meter: 拍子記号に書く拍, sig: 拍子が変わった（はじめも）, items: [{ at: 小節の頭からの場所, ticks, tuplet, group: 拍の番号, rest?, notes?: [もとの音], roll?, tied? }] }]
  *   ticks の合計は、いつも len × 12。notes は、ふつう 1 つ。tied = 連打の続き（前の音とつなぐ）
  */
 export function notate(notes, measures) {
@@ -151,9 +151,11 @@ export function notate(notes, measures) {
       add(k, [{ ticks: size * BEAT, rest: true }], 0);
       k += size - 1;
     }
-    const sig = len !== before;
-    before = len;
-    return { b, len, sig, items };
+    // はじめの短い小節（弱起）は、次の小節の拍子で書く
+    const meter = b === measures[0].b && measures[1]?.len > len ? measures[1].len : len;
+    const sig = meter !== before;
+    before = meter;
+    return { b, len, meter, sig, items };
   });
 }
 

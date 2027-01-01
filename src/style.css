@@ -1472,6 +1472,10 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage:has(> .drum-scor
 .song-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .song-stars { color: var(--t-drum); }
 .songpick-open { display: inline-flex; align-items: center; gap: 8px; color: var(--t-drum); font-weight: 700; } .songpick-open svg { width: 22px; height: 22px; display: block; }
+.song-own { flex: 1 0 100%; margin-top: -2px; }
+.midi-tip { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+/* ファイルを画面の上まで持ってきたとき */
+body.dropping::after { content: 'ここに落とすと、曲を読み込みます'; position: fixed; inset: 10px; z-index: 40; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); font-size: 20px; font-weight: 800; pointer-events: none; }
 /* 曲を選ぶ画面：上にさがす欄と種類、下に一覧（一覧だけを送る） */
 body.picking { overflow: hidden; }
 .songpick { position: fixed; inset: 0; z-index: 15; display: flex; flex-direction: column; background: var(--bg); }

@@ -59,6 +59,7 @@ export const GAMES = [
     id: 'drum', group: 'beat', mode: 'drum', gen: 'drum', icon: 'drum',
     title: '太鼓ビート', brief: '知っている曲で、ドンとカッ',
     lead: '右から流れてくる音が丸に重なった瞬間に、太鼓を叩きます。塗った丸は面を叩く「ドン」、輪はふちを叩く「カッ」。帯が来たら連打です。楽譜を見て叩く見せ方もあります。',
+    midiTip: '鍵盤は 白鍵 = ドン、黒鍵 = カッ。パッドは キック・スネア = ドン、ハット = カッ',
     modeDefaults: { view: 'lane', song: 'twinkle', part: 'auto', rate: 1, words: true, music: true, offset: 0 },
   },
   {
