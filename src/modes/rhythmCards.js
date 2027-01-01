@@ -4,12 +4,12 @@
 // 流れと判定は core/drillLoop.js
 // 復習なので、成績・自己ベストには入れない
 import { h, onControl, typingInField } from '../ui/dom.js';
-import { makeDrillLoop } from '../core/drillLoop.js';
+import { BIG_DELAY, makeDrillLoop, startLag } from '../core/drillLoop.js';
 import { cardDeck } from '../core/review.js';
 import { makeTempo } from '../core/tempoMap.js';
 import { globalSettings } from '../core/store.js';
 import { cardOf } from '../generators/rhythmPattern.js';
-import { audioReady, audioNow, clickAt, clapAt, stopAll, sfx } from '../render/audio.js';
+import { audioReady, audioNow, clickAt, clapAt, outputDelay, stopAll, sfx } from '../render/audio.js';
 import { COLOR } from '../render/staff.js';
 import { renderRhythm } from '../render/rhythmScore.js';
 import { runTools } from '../ui/runTools.js';
@@ -28,9 +28,11 @@ const scoreOf = (box, card) => renderRhythm(box, { beats: card.beats, measures: 
  * @param o.sets   [{ id, label, ids: [カードの id（cardOf）] }]  カードの組。2 つ以上なら上で切り替えられる
  * @param o.ms     リズム練習の遊び方の設定（はじめのテンポ・パッド・タイミングの調整に使う。書き戻さない）
  * @param o.back   () => void  もとの画面へ
- * @param o.lag    いつも遅れる分のはじめの値（秒。早いときは負）。叩くたびに測り直し、カードを替えても引き継ぐ。保存はしない
+ * @param o.mean   リズム練習で測った、いつもの遅れの平均（秒。早いときは負。無ければ null）
+ * @param o.known  前の回のカードで測った { lag, base }（続けて練習するとき）
+ *   引く分 lag は、叩くたびに測り直し、カードを替えても引き継ぐ。保存はしない
  */
-export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
+export async function rhythmCards({ root, life, sets, ms, back, mean = null, known = null }) {
   const L = life.child();
   phase('run');
   root.replaceChildren(h('p', { class: 'lead center' }, '準備しています…'));
@@ -52,6 +54,13 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   let fails = 0;
   let tempos = null; // 叩いたテンポ [遅い, 速い]
   let used = 0; // 最後に叩き終えた小節の判定で引いた分（結果に出す）
+  let measured = !!known; // 1 小節でも、叩き方から遅れを測れたか
+  let { lag, base } = known ?? { lag: 0, base: 0 };
+  let late = 0; // 全体に遅れている分（ミリ秒。知らせに出すだけで、判定には使わない）
+  /** まだ測れていなければ、ブラウザの教える音の遅れから決め直す（音が鳴り始めてから値が出るブラウザもある） */
+  const readDelay = () => {
+    if (!measured) ({ lag, base } = startLag({ delay: sound ? outputDelay() : 0, offset, mean }));
+  };
 
   const progress = h('div', { class: 'progress' });
   const strip = h('div', { class: 'rc-strip', role: 'group', 'aria-label': 'カードを選ぶ' });
@@ -144,6 +153,7 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   }
   /** 下の文 */
   function noteText() {
+    if (late) return `全体に約 ${late} ミリ秒遅れています。イヤホンなら「タイミングの調整」で直せます`;
     if (waiting) return 'クリア！';
     if (deck.current.done) return 'クリア！ 続けても、次へ進んでもよい';
     return `${NEED}回続けてできたらクリア`;
@@ -197,11 +207,16 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   function start(kind) {
     const tempo = makeTempo(bpm, clock() + 0.25);
     deck.current.row = 0;
-    live = { kind, tempo, loop: makeDrillLoop({ card, kind, listen: () => listen, tempo, lag }), cues: [], marks: new Map(), shown: '' };
+    readDelay();
+    live = { kind, tempo, loop: makeDrillLoop({ card, kind, listen: () => listen, tempo, lag, base }), cues: [], marks: new Map(), shown: '' };
     const me = live;
     const frame = () => {
       if (!L.alive || live !== me) return;
       const now = clock();
+      if (!measured && !me.loop.bars.some((b) => b.kind === 'you')) { // 数えやお手本の音で遅れが分かったら、はじめの番から引く
+        readDelay();
+        me.loop.restart({ lag, base });
+      }
       me.cues.push(...me.loop.plan(Math.max(now, now - offset))); // 叩いた時刻が先へずれる設定でも、その小節が決まっているように
       while (me.cues.length && tempo.time(me.cues[0].b) < now + AHEAD) {
         const c = me.cues.shift();
@@ -210,7 +225,7 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
         else clickAt(tempo.time(c.b), c.accent);
       }
       const { missed, done } = me.loop.sweep(now - offset);
-      if (done.length) [used, lag] = [lag, me.loop.lag];
+      if (done.length) [used, lag, measured] = [lag, me.loop.lag, measured || me.loop.measured];
       missed.forEach(judged);
       paint(me, now);
       for (const d of done) if (barDone(d)) return;
@@ -261,8 +276,10 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
     showPop(GRADE_LABEL[grade] + timing, GRADE_COLOR[grade]);
   }
   /** 自分の番が 1 回終わった。次のカードへ移るために止めたら true */
-  function barDone({ ok }) {
+  function barDone({ ok, late: by }) {
     const cleared = deck.answer(ok);
+    if (by && outputDelay() < BIG_DELAY) late = by;
+    else if (ok) late = 0; // 読めるように、遅れずにできるまで出しておく
     tempos = [Math.min(bpm, tempos?.[0] ?? bpm), Math.max(bpm, tempos?.[1] ?? bpm)];
     fails = ok ? 0 : fails + 1;
     const move = auto && ok && (cleared || deck.enough);
@@ -302,7 +319,7 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
     const pass = !rest.length;
     if (pass && globalSettings().sound) sfx('fanfare');
     const lagMs = Math.round(Math.abs(used) * 1000);
-    const again = (label, ids) => [label, () => rhythmCards({ root, life, ms: { ...ms, bpm }, back, lag, sets: [{ id: 'rest', label: 'のこり', ids }] })];
+    const again = (label, ids) => [label, () => rhythmCards({ root, life, ms: { ...ms, bpm }, back, mean, known: measured ? { lag, base } : null, sets: [{ id: 'rest', label: 'のこり', ids }] })];
     resultScreen({
       root, L: life.child(), pass,
       title: pass ? 'ぜんぶクリア！' : 'カード練習の結果',

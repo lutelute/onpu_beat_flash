@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BEAT, CELLS, TIE_CARDS, cardOf, rhythmPattern, tieCardsFor } from '../src/generators/rhythmPattern.js';
 import { missedCells, tieNear, weakCells, cardDeck } from '../src/core/review.js';
-import { makeDrillLoop } from '../src/core/drillLoop.js';
+import { makeDrillLoop, startLag } from '../src/core/drillLoop.js';
 import { makeRhythmEngine, windowsFor, WINDOWS } from '../src/core/rhythmEngine.js';
 import { makeRng } from '../src/core/rng.js';
 import { makeTempo } from '../src/core/tempoMap.js';
@@ -195,11 +195,12 @@ const T0 = 10;
 /**
  * 1/100 秒ずつ進めて、決めた時刻に叩く
  * @param o.taps    (tempo) => [秒…]   o.at = { 秒: () => 途中ですること }
- * @returns { done, kinds, cues, loop, tempo }
+ * @param o.base    はじめから分かっている、音の遅れ（秒）
+ * @returns { done, late, kinds, cues, loop, tempo }
  */
-function play(card, bpm, { taps, kind = 'tap', listen = () => false, bars = 3, at = [] }) {
+function play(card, bpm, { taps, kind = 'tap', listen = () => false, bars = 3, at = [], base = 0 }) {
   const tempo = makeTempo(bpm, T0);
-  const loop = makeDrillLoop({ card, kind, listen, tempo });
+  const loop = makeDrillLoop({ card, kind, listen, tempo, lag: base, base });
   const queue = [...(taps?.(tempo) ?? [])].sort((a, b) => a - b);
   const todo = [...at];
   const [done, cues, presses] = [[], [], []];
@@ -209,7 +210,7 @@ function play(card, bpm, { taps, kind = 'tap', listen = () => false, bars = 3, a
     while (queue.length && queue[0] <= t) presses.push(loop.press(queue.shift()));
     done.push(...loop.sweep(t).done);
   }
-  return { done: done.map((d) => d.ok), kinds: loop.bars.map((b) => b.kind), cues, presses, loop, tempo };
+  return { done: done.map((d) => d.ok), late: done.map((d) => d.late), kinds: loop.bars.map((b) => b.kind), cues, presses, loop, tempo };
 }
 /** 小節 bar の、型どおりの拍 */
 const beatsOf = (card, bar) => Array.from({ length: card.bar / card.beats }, (_, rep) => card.onsets.map((o) => bar * card.bar + rep * card.beats + o.beat)).flat();
@@ -361,8 +362,8 @@ function jitter(seed, sd = 0.02) {
   return () => sd * Math.sqrt(-2 * Math.log(1 - rng.next())) * Math.cos(2 * Math.PI * rng.next());
 }
 /** beats 拍に、late 秒遅れ・ばらつきありで叩く */
-const human = (beats, late, seed) => (tempo) => {
-  const off = jitter(seed);
+const human = (beats, late, seed, sd) => (tempo) => {
+  const off = jitter(seed, sd);
   return beats.map((b) => tempo.time(b) + late + off());
 };
 const span = (n, from = 1, step = 1) => Array.from({ length: n }, (_, i) => from + i * step);
@@ -388,6 +389,88 @@ test('lag は、叩いた時刻のずれの中央値になる。はじめの値�
   const tempo = makeTempo(80, T0);
   assert.equal(makeDrillLoop({ card, kind: 'tap', tempo, lag: 0.05 }).lag, 0.05);
   assert.equal(makeDrillLoop({ card, kind: 'tap', tempo }).lag, 0);
+});
+
+test('startLag：はじめに引く分は、音の遅れ − 「タイミングの調整」。測った平均は、遅れが 0.1 秒より小さいときだけ使う', () => {
+  const check = (o, lag, base) => {
+    const got = startLag(o);
+    near(got.lag, lag, JSON.stringify(o), 1e-9);
+    near(got.base, base, JSON.stringify(o), 1e-9);
+  };
+  check({ delay: 0 }, 0, 0);
+  check({ delay: 0.03 }, 0.03, 0.03);
+  check({ delay: 0.18 }, 0.18, 0.18);
+  check({ delay: 0.18, offset: 0.18 }, 0, 0);
+  check({ delay: 0.25, offset: 0.1, mean: 0.05 }, 0.15, 0.15);
+  check({ delay: 0.03, mean: 0.06 }, 0.06, 0.03);
+  check({ delay: 0, mean: 0.14 }, 0.12, 0);
+  // ブラウザが遅れを教えないので、手で 200 ミリ秒に合わせた人の調整は、打ち消さない
+  check({ delay: 0.02, offset: 0.2 }, 0, 0);
+});
+
+test('lag の上限は、はじめの値から ±0.12 秒。0.15 秒より離れたずれは測らない。途中の lag を引き継いでも、上限は動かない', () => {
+  const card = cardOf('q');
+  const after = (late, o) => play(card, 80, { bars: 2, taps: (tempo) => exact(card, 1)(tempo).map((t) => t + late), ...o }).loop;
+  near(after(0.25, { base: 0.18 }).lag, 0.25, '遅れ 250', 1e-9);
+  near(after(0.32, { base: 0.18 }).lag, 0.3, '頭打ち', 1e-9);
+  near(after(0.05, { base: 0.18 }).lag, 0.06, '早いほうの頭打ち', 1e-9);
+  near(after(0, { base: 0.18 }).lag, 0.18, '0.15 秒より離れたずれ', 1e-9);
+  assert.equal(after(0, { base: 0.18 }).measured, false);
+  assert.equal(after(0.2, { base: 0.18 }).measured, true);
+  const tempo = makeTempo(80, T0);
+  const loop = makeDrillLoop({ card, kind: 'tap', listen: () => false, tempo, lag: 0.1, base: 0 });
+  const taps = exact(card, 1)(tempo).map((t) => t + 0.2);
+  for (let t = T0; tempo.beat(t) < 8.9; t += 0.01) {
+    loop.plan(t);
+    while (taps.length && taps[0] <= t) loop.press(taps.shift());
+    loop.sweep(t);
+  }
+  assert.equal(loop.lag, 0.1);
+});
+
+test('restart：はじめに引く分は、自分の番が決まるまで決め直せる', () => {
+  const tempo = makeTempo(80, T0);
+  const loop = makeDrillLoop({ card: cardOf('q'), kind: 'tap', listen: () => false, tempo });
+  loop.plan(T0);
+  loop.restart({ lag: 0.18, base: 0.18 });
+  assert.equal(loop.lag, 0.18);
+  loop.plan(tempo.time(3.5));
+  loop.restart({ lag: 0, base: 0 });
+  assert.equal(loop.lag, 0.18);
+});
+
+/** 10 小節叩いて、3 回できたか */
+const clears = (id, { bpm = 100, late, sd, seed, base = 0, demo = false }) => {
+  const card = cardOf(id);
+  const mine = demo ? span(10, 2, 2) : span(10);
+  const { done } = play(card, bpm, { base, listen: () => demo, bars: mine.at(-1) + 1, taps: human(mine.flatMap((b) => beatsOf(card, b)), late, seed, sd) });
+  return done.slice(0, 10).filter(Boolean).length >= 3;
+};
+
+test('音が 180・250 ミリ秒遅れて聞こえても、遅れが分かっていれば、ばらつき 30 ミリ秒でクリアできる', () => {
+  for (const id of ['q', 'e2', 're', 's4', 't3']) for (const late of [0.18, 0.25]) for (const demo of [false, true]) for (const seed of span(5)) {
+    assert.ok(clears(id, { late, base: late, sd: 0.03, seed, demo }), `${id} ${late} お手本${demo ? 'あり' : 'なし'} 種${seed}`);
+  }
+});
+
+test('全体に 200 ミリ秒遅れた小節が 2 回続くと知らせる。1 回だけ・ばらばらに外した小節・正しく叩いた小節では知らせない', () => {
+  const lateOf = (id, beats, late, seed, sd, demo = false) => play(cardOf(id), 100, { listen: () => demo, bars: 8, taps: human(beats, late, seed, sd) });
+  for (const id of ['q', 'e2', 're', 'eds']) for (const demo of [false, true]) for (const seed of span(5)) {
+    const mine = demo ? [2, 4, 6] : span(6);
+    const name = `${id} お手本${demo ? 'あり' : 'なし'} 種${seed}`;
+    const beats = (bars) => bars.flatMap((b) => beatsOf(cardOf(id), b));
+    const got = lateOf(id, beats(mine), 0.2, seed, 0.02, demo).late;
+    assert.equal(got[0], 0, name);
+    assert.ok(got.slice(0, 3).some((ms) => ms >= 180 && ms <= 220 && ms % 10 === 0), `${name} ${got}`);
+    assert.ok(lateOf(id, beats(mine.slice(0, 1)), 0.2, seed, 0.02, demo).late.every((ms) => !ms), `${name} 1 回だけ`);
+    assert.ok(lateOf(id, beats(mine), 0, seed, 0.03, demo).late.every((ms) => !ms), `${name} 遅れなし`);
+    assert.ok(lateOf(id, beats(mine), 0.2, seed, 0.15, demo).late.every((ms) => !ms), `${name} ばらばら`);
+  }
+  // 1 つめを飛ばして、あとは時刻どおり（1 音ぶん = 150〜300 ミリ秒遅れたのと、数も並びも同じ）
+  for (const id of ['e2', 's4', 't3']) for (const seed of span(5)) {
+    const beats = span(6).flatMap((b) => beatsOf(cardOf(id), b)).slice(1);
+    assert.ok(lateOf(id, beats, 0, seed, 0.03).late.every((ms) => !ms), `${id} 種${seed} 1 つめを飛ばした`);
+  }
 });
 
 test('遅れを引いても、まちがいは「できた」にならない', () => {
