@@ -7,7 +7,7 @@ import { BOOK } from '../src/data/songbook.js';
 import { bookSong } from '../src/core/songbook.js';
 import { drumChart } from '../src/core/drumChart.js';
 
-const SHOW = ['furusato', 'shojoji', 'korobeiniki', 'hamabe', 'kiyoshi', 'unmei', 'habanera', 'turk-mozart', 'oshogatsu', 'jingle'];
+const SHOW = []; // 例：['furusato', 'unmei', 'jingle']
 const LEVELS = ['normal', 'hard'];
 const BARS = 24; // はじめの何小節を出すか
 

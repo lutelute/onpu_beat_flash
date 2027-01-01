@@ -43,7 +43,7 @@ export const FEEL_KIT = {
   },
   grand: {
     beat: 'DDkD', beat3: 'DkD', split: [[S_SSE, 2], [S_ESS, 1]], answer: [[['q', ...S_SSE], 1]],
-    order: [3, 1, 2, 0], big: { head: [1, 1, 1, 1], long: 2 }, close: false, roll: 4, much: 0.9, run: 5,
+    order: [3, 1, 2, 0], big: { head: [1, 1, 1, 1], long: 2 }, close: false, roll: 4, much: 0.9, run: 8,
   },
   latin: {
     // 1 拍めは「タッカ」、2 拍めは「タタ」。のばすところは頭を抜く

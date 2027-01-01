@@ -24,7 +24,7 @@ export const DRUM_LEVELS = {
 };
 // 1 秒あたりの音の数の目安（heat 0〜3）
 const TARGET = { easy: [0.8, 1, 1.25, 1.5], normal: [1.4, 1.8, 2.2, 2.6], hard: [2.4, 3, 3.8, 4.5], expert: [3.2, 4.4, 5.8, 7] };
-const THIN = { easy: 1.25, normal: 2.7, hard: 1.9, expert: 2 }; // 旋律だけで目安のこの倍を超えたら、大事でない音から抜く
+const THIN = { easy: 1.25, normal: 2.7, hard: 2.5, expert: 2.5 }; // 旋律だけで目安のこの倍を超えたら、大事でない音から抜く
 const CALM = { easy: 1, normal: 1.3, hard: 1.4, expert: 1.9 }; // heat 0 では、旋律の音の数のこの倍までしか足さない
 const ROOM = { easy: 1, normal: 2, hard: 3, expert: 4 }; // 1 拍に入れる音の数
 // その難しさで足してよい型。hard の s4 は打ち込みだけ、expert の s4 は続けすぎない
@@ -388,6 +388,14 @@ function build(song, L, part) {
         n.kind = (n.fill == null && !n.close && tuneKind(n)) || shape;
       }
       n.cell = rolled ? null : cell;
+    });
+  }
+  // どうどうとした曲の「タタタ ターン」：同じ高さの続く音は、同じ手で打ち込む
+  if (feel === 'grand') {
+    tune.forEach((n, i) => {
+      if (!n.same || !n.kind || !n.beat.k || n.fill != null || n.b - tune[i - 1].b > 0.6) return;
+      const first = tune.slice(Math.max(0, i - 3), i).findLast((x) => x.kind);
+      if (first) n.kind = first.kind;
     });
   }
   // 大きい音
