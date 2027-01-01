@@ -1,0 +1,79 @@
+// 太鼓ビートの音源の曲の画面（聞き取り中・始める前・拍を直す・演奏）を撮り、聞き取りにかかる時間を測る
+//   node --test tests/shots/drumAudio.mjs（ふだんの npm test には入らない）。画像は node_modules/.shots/audio-<大きさ>-<画面>.png
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { build, preview } from 'vite';
+import puppeteer from 'puppeteer-core';
+import { popSong, wav } from '../lib/synth.js';
+
+const CHROME = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => existsSync(p));
+const PORT = 5393;
+const BASE = `http://localhost:${PORT}/`;
+const out = join(process.cwd(), 'node_modules/.shots');
+const outDir = join(out, 'dist-audio');
+const SONG = join(out, '夏の帰り道（ためしの曲）.wav');
+let server;
+let browser;
+
+before(async () => {
+  mkdirSync(out, { recursive: true });
+  writeFileSync(SONG, wav(popSong(240)));
+  await build({ logLevel: 'error', build: { outDir, emptyOutDir: true } });
+  server = await preview({ build: { outDir }, preview: { port: PORT, strictPort: true }, logLevel: 'error' });
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
+});
+after(async () => {
+  await browser?.close();
+  server?.httpServer.close();
+});
+const wide = (page) => page.evaluate(() => [...document.querySelectorAll('button, input, .card, .runbar')].filter((e) => e.getClientRects().length && !e.closest('.sp-shelves'))
+  .filter((e) => { const r = e.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1; }).map((e) => `${e.className}`));
+
+for (const [name, width, height, theme] of [['phone', 390, 760, 'light'], ['pc', 1280, 800, 'light'], ['phone-dark', 390, 760, 'dark'], ['land', 844, 390, 'dark']]) {
+  test(name, { timeout: 120000 }, async (t) => {
+    const ctx = await browser.createBrowserContext();
+    t.after(() => ctx.close());
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewport({ width, height });
+    await page.evaluateOnNewDocument(() => { window.__ONPU_E2E__ = true; });
+    await page.goto(BASE);
+    await page.evaluate((v) => localStorage.setItem('onpu-beat-flash.v1', v), JSON.stringify({ v: 1, global: { theme }, gen: { drum: { level: 'normal' } } }));
+    await page.goto(`${BASE}?shots#/game/drum`);
+    await page.waitForSelector('.song-own input[type=file]');
+    const shot = (what) => page.screenshot({ path: join(out, `audio-${name}-${what}.png`) });
+    if (name.startsWith('phone')) await (await page.createCDPSession()).send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.evaluate(() => {
+      window.__gaps = [];
+      let last = performance.now();
+      const loop = (at) => { window.__gaps.push(at - last); last = at; requestAnimationFrame(loop); };
+      requestAnimationFrame(loop);
+    });
+    const from = Date.now();
+    await (await page.$('.song-own input[type=file]')).uploadFile(SONG);
+    await page.waitForFunction(() => (document.querySelector('.listen-card progress')?.value ?? 0) > 30, { polling: 20 });
+    await shot('listen');
+    await page.waitForSelector('.beatfix-open', { timeout: 60000 });
+    t.diagnostic(`4 分の曲の読み込み ${((Date.now() - from) / 1000).toFixed(1)} 秒${name.startsWith('phone') ? '（画面の側は 4 分の 1 の速さ）' : ''}、そのあいだの、いちばん長いコマ ${Math.round(await page.evaluate(() => Math.max(...window.__gaps.slice(3))))} ミリ秒`);
+    t.diagnostic(await page.$eval('.song-card', (e) => e.textContent));
+    await page.$eval('.song-card', (e) => e.scrollIntoView({ block: 'start' }));
+    await shot('setup');
+    assert.deepEqual(await wide(page), []);
+    await page.$eval('.beatfix-open', (e) => e.click());
+    await page.waitForFunction(() => window.__beatFix?.going() && window.__beatFix.heard() > 2);
+    await shot('fix');
+    assert.deepEqual(await wide(page), []);
+    await page.$eval('.bf-tap', (e) => e.scrollIntoView({ block: 'center' }));
+    await page.$eval('.bf-tap', (e) => e.click());
+    await shot('tap');
+    await page.$eval('.bf-back', (e) => e.click());
+    await page.waitForSelector('.actions .btn.primary');
+    await page.$eval('.actions .btn.primary', (e) => e.click());
+    await page.waitForFunction(() => window.__drum?.game && window.__drum.heard() > 9, { timeout: 30000 });
+    await shot('run');
+    assert.deepEqual(errors, []);
+  });
+}

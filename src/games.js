@@ -60,7 +60,7 @@ export const GAMES = [
     title: '太鼓ビート', brief: '知っている曲で、ドンとカッ',
     lead: '曲に合わせて、流れてくる音が丸に重なった瞬間に太鼓を叩きます。長い帯は連打。楽譜を見て叩くこともできます。',
     midiTip: '鍵盤は 白鍵 = ドン、黒鍵 = カッ。パッドは キック・スネア = ドン、ハット = カッ',
-    modeDefaults: { view: 'lane', song: 'twinkle', part: 'auto', rate: 1, words: true, music: true, tone: globalThis.navigator?.connection?.saveData ? 'piano' : 'band', offset: 0 }, // 通信の節約がオンなら、楽器を読まない
+    modeDefaults: { view: 'lane', span: 'one', song: 'twinkle', part: 'auto', rate: 1, words: true, music: true, tone: globalThis.navigator?.connection?.saveData ? 'piano' : 'band', offset: 0 }, // 通信の節約がオンなら、楽器を読まない
   },
   {
     id: 'pitch', group: 'ear', mode: 'quiz', gen: 'pitch', icon: 'pitch',

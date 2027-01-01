@@ -11,13 +11,13 @@ export function toast(message, { ms = 2600, action } = {}) {
   }
   box.replaceChildren(...[
     h('span', {}, message),
-    action ? h('button', { class: 'btn small', onclick: () => { hide(); action.run(); } }, action.label) : null,
+    action ? h('button', { class: 'btn small', onclick: () => { hideToast(); action.run(); } }, action.label) : null,
   ].filter(Boolean)); // replaceChildren は null を「null」という文字にしてしまうので除く
   box.classList.add('show');
   clearTimeout(timer);
-  timer = setTimeout(hide, action ? Math.max(ms, 8000) : ms);
+  timer = setTimeout(hideToast, action ? Math.max(ms, 8000) : ms);
 }
 
-function hide() {
+export function hideToast() {
   box?.classList.remove('show');
 }
