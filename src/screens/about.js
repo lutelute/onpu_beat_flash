@@ -94,7 +94,7 @@ export function mountAbout(root, { life }) {
         h('li', {}, '「設定」で「MIDI 鍵盤で答える」をオンにして、受信回数と音名を確認できます。iPad・iPhone の Safari と Chrome は MIDI を受け取れないので、ゲーム開始前の「MIDI を接続」から、無料のアプリ MIDIWeb Browser で開き直してください。「リズム練習」には画面のビートパッドがあり、外部のパッドも使えます。'),
         h('li', {}, '楽器を弾いたり歌ったりして答えるには、「設定」の「マイクで答える」をオンにします。アプリの音が鳴っているあいだは聞かないので、問題の音を拾って勝手に答えることはありません。イヤホンを使うとより確かです。「マイクで聞く楽器」で楽器を選ぶと、その音域の音だけを聞きます（ギターとコントラバス・ベースは楽譜に書く高さで受け取ります）。弾いていないのに音が出る・小さな音を拾わないときは「マイクの感度」を変えるか、設定の画面の「周りの音を測る」で部屋に合わせます。'),
         h('li', {}, 'オトバトルは「譜読み」の出題の設定（音部記号・範囲・臨時記号・答え方）をほかの譜読みのゲームと共有しています。外すと少しのあいだ撃てなくなるので、連打より読んで答えるほうが速く進めます。戦い方を「四方から」にすると、もとのオトバトルのように真ん中の砦を守ります。戦場をタップ（マウスなら重ねる）すると照準になり、同じ音の敵が 2 つあるとき近いほうを撃ちます。音符の見え方を「フラッシュ」にすると、音符は少しのあいだだけ見え、ボスのフレーズは 1 音ずつ光って消えます。Space（砲台をタップ）でもう一度見られますが、コンボは切れます。'),
-        h('li', {}, 'オトバトルの「曲」では、MIDI ファイル（.mid）を読み込んで、その曲と戦えます。ファイルは端末の中だけに置き、どこにも送りません。書き出した記録にも入りません。「しかけを入れる」をオフにすると、カードもフェルマータも無い、いままでのオトバトルになります。'),
+        h('li', {}, '「太鼓ビート」とオトバトルの「曲」では、自分の MIDI（.mid）や楽譜（MusicXML の .musicxml・.mxl）のファイルを読み込んで、その曲で遊べます。MuseScore の曲は「ファイル → エクスポート」で MusicXML か MIDI にします。ファイルは端末の中だけに置き、どこにも送りません。書き出した記録にも入りません。オトバトルは「しかけを入れる」をオフにすると、カードもフェルマータも無い、いままでのオトバトルになります。'),
         h('li', {}, '正解した回数が経験値になり、「腕前」のレベルが上がります。きょうの課題は毎日 3 つで、どのゲームも、いつもの設定のままで数えます。'),
         h('li', {}, '「設定を共有」「この問題を共有」で作ったリンクを開くと、同じ設定・同じ問題で始まります。授業やレッスンで同じ問題を配れます。'),
         h('li', {}, 'スマホではブラウザの「ホーム画面に追加」で、アプリのように開けます。'))),
@@ -103,6 +103,9 @@ export function mountAbout(root, { life }) {
       h('ul', { class: 'credits' },
         h('li', {}, h('b', {}, 'VexFlow 4.2.5'), ' — 楽譜の描画。MIT License, Copyright (c) 2010 Mohit Muthanna Cheppudira and contributors. ', h('a', { href: 'https://github.com/vexflow/vexflow', rel: 'noopener', target: '_blank' }, 'github.com/vexflow/vexflow')),
         h('li', {}, h('b', {}, 'Bravura'), ' — 音符・記号の字形（VexFlow に含まれる）。SIL Open Font License 1.1, Copyright (c) Steinberg Media Technologies GmbH. ', h('a', { href: 'https://github.com/steinbergmedia/bravura', rel: 'noopener', target: '_blank' }, 'github.com/steinbergmedia/bravura')),
+        h('li', {}, h('b', {}, '太鼓ビートの曲集'), ' — どれも作者の権利が切れた曲か、古い民謡・わらべうたです。旋律と和音の多くは kalz2q さんの gakufu から（MIT License, Copyright (c) 2020 kalz2q。', h('a', { href: 'https://github.com/kalz2q/gakufu', rel: 'noopener', target: '_blank' }, 'github.com/kalz2q/gakufu'),
+          '）。クラシックの一部は Mutopia Project の楽譜で確かめました（', h('a', { href: 'https://www.mutopiaproject.org/', rel: 'noopener', target: '_blank' }, 'mutopiaproject.org'),
+          '。楽譜を作った方：Rune Zedeler, Chris Sawer, Alejandro Sierra, Coyau, Ying-Chun Liu, jeff covey, Magnus Lewis-Smith, Renato Biolcati Rinaldi, Alexander Brock, Alex O’S）。', h('a', { href: 'https://github.com/lutelute/onpu_beat_flash/blob/main/docs/songbook.md', rel: 'noopener', target: '_blank' }, 'くわしい出典とライセンス')),
         h('li', {}, '音はブラウザの Web Audio で作っています（録音した音源は使っていません）。'))),
   );
 }
