@@ -96,7 +96,7 @@ export function makeHud({ ctx, lamps, still }) {
       lantern = makeLantern(Math.min(cell * 0.72, h * 0.8), h, dpr, col);
       lamps.width = Math.round((w + 2 * x) * dpr);
       lamps.height = Math.round((y + h + 14) * dpr);
-      lamps.style.height = `${y + h + 14}px`;
+      Object.assign(lamps.style, { width: `${w + 2 * x}px`, height: `${y + h + 14}px` }); // 低い画面の楽譜では、左の 4 割だけ
     }
     const ctx = lampCtx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
