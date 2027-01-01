@@ -289,7 +289,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     if (by && outputDelay() < BIG_DELAY) late = by;
     else if (ok) late = 0; // 読めるように、遅れずにできるまで出しておく
     tempos = [Math.min(bpm, tempos?.[0] ?? bpm), Math.max(bpm, tempos?.[1] ?? bpm)];
-    fails = ok || stopped ? 0 : fails + 1; // 回数の思いちがいには、テンポを下げるようすすめない
+    fails = ok || stopped || late ? 0 : fails + 1; // 回数の思いちがいや音の遅れには、テンポを下げるようすすめない
     const move = auto && ok && (cleared || deck.enough);
     if (cleared || move) {
       if (globalSettings().sound) sfx('ok');
