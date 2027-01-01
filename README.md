@@ -115,7 +115,7 @@ src/
     account.js       アカウントの決まり（釣りすごろくと同じ：ユーザー名 → メールアドレス、24 時間の期限、失敗の文言）
     sync.js          記録をアカウントと合わせる計算（前に合わせた中身・この端末・アカウントの 3 つを見比べ、この端末で増えた分を足す）
     rhythmEngine.js  リズムの判定（時刻を渡すと Perfect/Great/Good/Miss）
-    tempoMap.js      途中でテンポが変わる時計（拍 ⇄ 秒）
+    tempoMap.js      途中でテンポが変わる時計（拍 ⇄ 秒）。songClock.js は、曲を止める・途中から鳴らす口（太鼓ビート）
     drillLoop.js     リズムのカードの流れと判定（数え・お手本・あなたの番をくり返す）
     review.js        復習の出し方（まちがえた問題・できなかったリズムの選び方と、カードの回し方）
     ladder.js        遊びながら変えられる設定の段（上げ下げ・途中で変えた回をどの記録に入れるか）
@@ -190,7 +190,8 @@ src/
     songPicker.js    太鼓ビートの曲を選ぶ画面。songImport.js は自分の曲の読み込み（ボタンとドラッグ & ドロップ）
     tempoDial.js     演奏しながら回すダイヤル（テンポ・見える速さ）
     runTools.js      遊びながら変えるものの帯（お手本・速さ・難しさ）。どのゲームも同じ形
-    battleHud.js     オトバトルの上の表示（ハート・進み具合・点数）と見出し・一時停止・カード・フェルマータのボタン
+    battleHud.js     オトバトルの上の表示（ハート・進み具合・点数）と見出し・カード・フェルマータのボタン
+    pauseCard.js     一時停止のボタンと札（オトバトル・太鼓ビートで共通）
     growthBits.js    レベルの帯・課題の一覧・結果の画面の一行
     midi.js          MIDI 鍵盤（マイクの音・和音もここを通る。120 ms のうちに押した 3 音以上は和音）
     mic.js           マイク（聞こえた音を MIDI 番号にして、MIDI 鍵盤と同じ道で渡す。和音・チューナー・高さの確かめ・使うマイク。20 ms ごとの高さもそのまま渡す）
@@ -205,7 +206,7 @@ src/
   games.js         ゲームの一覧（生成器 × 遊び方）
   main.js          画面の切り替え（#/、#/game/<id>、#/guide、#/stats、#/account、#/about、#/tuner、#/growth）
   sw-template.js   Service Worker の元（ビルドで出力ファイルの一覧を埋めて dist/sw.js にする）
-tests/             生成器・設定・リズム判定・オトバトルの進行・音の高さ・和音・音程（倍音・ビブラート・音律）・なぞって採点のテスト、e2e/ にブラウザの通しのテスト（mic.mjs は偽マイクに WAV を流す。account.mjs は偽のアカウント、account-emu.mjs は Firebase のエミュレータ、share.mjs は釣りすごろくとのログインの共有）。shots/drum.mjs は太鼓ビートの画面を大きさごとに撮る（`node --test tests/shots/drum.mjs`。ふだんのテストには入らない）。shots/band.mjs は、太鼓ビートの曲の音の大きさを測る
+tests/             生成器・設定・リズム判定・オトバトルの進行・音の高さ・和音・音程（倍音・ビブラート・音律）・なぞって採点のテスト、e2e/ にブラウザの通しのテスト（mic.mjs は偽マイクに WAV を流す。account.mjs は偽のアカウント、account-emu.mjs は Firebase のエミュレータ、share.mjs は釣りすごろくとのログインの共有）。shots/drum.mjs は太鼓ビートの画面を大きさごとに撮る（`node --test tests/shots/drum.mjs`。ふだんのテストには入らない）。shots/drumPause.mjs は一時停止の札と数えを撮る。shots/band.mjs は、太鼓ビートの曲の音の大きさを測る
 scripts/           アイコン・バナーを作る。make-samples.py は楽器の音（public/sounds/）を作る。mic-bench/ はマイクの聞き取りのベンチマーク（本物の録音で確かめる）
 docs/              README の画像、曲集の出典（songbook.md）、楽器の音の出典と作り方（sounds.md）、マイクの聞き取りの結果（mic-bench.md）
 ```
