@@ -38,5 +38,6 @@ import { interval } from './interval.js';
 import { chord } from './chord.js';
 import { rhythmPattern } from './rhythmPattern.js';
 import { melody } from './melody.js';
+import { drum } from './drum.js';
 
-export const GENERATORS = { reading, pitch, interval, chord, rhythmPattern, melody };
+export const GENERATORS = { reading, pitch, interval, chord, rhythmPattern, melody, drum };

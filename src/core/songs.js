@@ -1,7 +1,7 @@
 // 曲（オトバトルの「曲」）：はじめから入っている曲と、読み込んだ MIDI ファイルを同じ形にし、
 // 敵の並び（いつ・どの音を出すか）と伴奏に直す。画面にも音にも保存にも触らない
 //
-// 曲 = { id, title, note, parts: [{ name, notes: [[拍, 長さ, 高さ], …] }], main: 主旋律の番号, tempos: [[拍, テンポ], …], fifths, own }
+// 曲 = { id, title, note, parts: [{ name, notes: [[拍, 長さ, 高さ], …] }], main: 主旋律の番号, tempos: [[拍, テンポ], …], fifths, bar: 1 小節の拍, own }
 // はじめから入っている曲は、作者の権利が切れた（または民謡の）旋律だけ。歌詞は使わない
 import { songScore, parseScore } from './melodies.js';
 import { guessFifths, spellMidi, staffQuestion } from './scales.js';
@@ -78,7 +78,7 @@ function builtin(id, label, note, score, chords, bpm, fifths) {
   }
   const bars = score.split('|').length;
   return {
-    id, title: label, note, own: false, main: 0, fifths, tempos: [[0, bpm]],
+    id, title: label, note, own: false, main: 0, fifths, tempos: [[0, bpm]], bar: t / bars,
     parts: [{ name: '旋律', notes: melody }, { name: '伴奏', notes: accompany(chords, t / bars) }],
   };
 }
@@ -114,6 +114,12 @@ function melodyScore(p) {
   return named + (mean - 60) * 0.7 + Math.min(12, n / 20) - (overlap / n) * 25;
 }
 
+/** 拍子 → 1 小節の拍（四分音符で数える。6/8 なら 3）。分からないとき・半端なときは 4 */
+function barOf(meter) {
+  const bar = meter ? (meter.num * 4) / meter.den : 4;
+  return bar >= 2 && bar <= 8 && Number.isInteger(bar) ? bar : 4;
+}
+
 /** 読んだ MIDI（core/midiFile.js の parseMidi）→ 曲。弾ける音符が無ければ Error */
 export function songFromMidi(midi, fileName = '') {
   const parts = [];
@@ -139,7 +145,7 @@ export function songFromMidi(midi, fileName = '') {
   parts.forEach((p, i) => { if (melodyScore(p) > melodyScore(parts[main])) main = i; });
   const title = (fileName.replace(/\.(midi?|kar|rmi)$/i, '') || midi.title || '読み込んだ曲').slice(0, 60);
   return {
-    id: `my-${hash(JSON.stringify(parts))}`, title, note: '読み込んだ曲', own: true, main, tempos, parts,
+    id: `my-${hash(JSON.stringify(parts))}`, title, note: '読み込んだ曲', own: true, main, tempos, parts, bar: barOf(midi.meter),
     fifths: f != null && Math.abs(f) <= 6 && f !== 0 ? f : guessFifths(weights), // 調号 0 は「書いていない」ことが多いので当て直す
   };
 }
@@ -158,6 +164,7 @@ export function checkSong(s) {
     main: Number.isInteger(s.main) && parts[s.main] ? s.main : 0,
     tempos: tempos.length ? tempos : [[0, 120]],
     fifths: Number.isInteger(s.fifths) && Math.abs(s.fifths) <= 6 ? s.fifths : 0,
+    bar: Number.isInteger(s.bar) && s.bar >= 2 && s.bar <= 8 ? s.bar : 4, // 2.8 までに読み込んだ曲には無い
   };
 }
 

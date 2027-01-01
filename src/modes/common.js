@@ -121,7 +121,7 @@ export function summary(log) {
  * @param o.practice   { label, note, first?, open() }  「はじめる」のほかの入り口（リズム練習のカードなど）。first なら設定の札より上に出す
  * @param o.moreFields 細かい設定（出題のあとに別の札で出す。遊び方の設定と同じ ms に入る）
  */
-export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, set, info, onStart, sharedSeed, modeFirst = false, genView = null, modeAfter = {}, noShare = null, practice = null, moreFields = null, moreTitle = '細かい設定' }) {
+export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, set, info, onStart, sharedSeed, modeFirst = false, genView = null, modeAfter = {}, noShare = null, practice = null, moreFields = null, moreTitle = '細かい設定', genTitle = '出題' }) {
   phase('setup');
   const infoEl = h('div', { class: 'best' });
   const refresh = () => {
@@ -141,7 +141,7 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
     const hide = new Set(view.hide ?? []);
     const fields = hide.size ? (v) => gen.fields(v).filter((f) => !hide.has(f.key)).map((f) => (view.notes?.[f.key] ? { ...f, note: view.notes[f.key] } : f)) : gen.fields;
     genCard.replaceChildren(...[
-      h('h2', {}, '出題'),
+      h('h2', {}, genTitle),
       view.note ?? null,
       settingsForm({ fields, presets: hide.size ? undefined : gen.presets, values: get().gs, onChange: (v) => { set({ gs: v }); refresh(); } }),
     ].filter(Boolean));
@@ -170,7 +170,7 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
   root.replaceChildren(...[
     h('p', { class: 'lead' }, game.lead),
     practice?.first ? practiceBtn : null,
-    ['tap', 'battle', 'rhythm', 'flash', 'pitch', 'quick', 'chord'].includes(game.id) ? midiPanel(L, true) : null,
+    ['tap', 'drum', 'battle', 'rhythm', 'flash', 'pitch', 'quick', 'chord'].includes(game.id) ? midiPanel(L, true) : null,
     sharedSeed ? h('p', { class: 'notice' }, `共有された設定と問題（問題番号 #${sharedSeed}）で開きました。「はじめる」でその問題が出ます。`) : null,
     // 横長の画面では 2 列（style.css の .cols）
     h('div', { class: 'cols' }, h('div', { class: 'col' }, modeFirst ? modeCard : genCard), h('div', { class: 'col' }, modeFirst ? genCard : modeCard, moreCard)),
@@ -286,7 +286,7 @@ export function resultScreen(options) {
   // 復習から戻ったときも、新しい画面の寿命で再生用のタイマーを管理する。
   const details = body.filter(Boolean).map(item => typeof item === 'function' ? item(L) : item);
   const extra = line.filter(Boolean);
-  root.replaceChildren(
+  root.replaceChildren(...[
     h('section', { class: `card result${pass ? ' pass' : ''}` },
       h('div', { class: 'result-hero' },
         pass ? h('div', { html: medalSVG() }) : null,
@@ -303,7 +303,7 @@ export function resultScreen(options) {
       secondary.length ? h('div', { class: 'row' }, secondary.filter(Boolean).map(([label, fn]) => h('button', { class: 'btn', onclick: go(fn) }, label))) : null),
     details.length ? h('section', { class: 'card result-details' }, ...details) : null,
     h('div', { class: 'result-foot' }, foot.filter(Boolean)),
-  );
+  ].filter(Boolean));
   if ((pass || grown.up) && !options.returning) confetti();
   L.on(window, 'keydown', (e) => {
     if (e.key === 'Enter' && !onControl(e) && !e.repeat) {
