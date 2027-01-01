@@ -163,7 +163,7 @@ await scenario('ホーム：ゲームが 1 列に並び、送らずに 1 画面�
       });
       const at = `${width}×${height} ${JSON.stringify(m)}`;
       expect(m.tall <= 0 && m.wide <= 0, `画面からはみ出す ${at}`);
-      expect(m.rows === 10 && m.lefts === 1, `ゲームが 1 列に 10 行並ばない ${at}`);
+      expect(m.rows === 11 && m.lefts === 1, `ゲームが 1 列に 11 行並ばない ${at}`);
       expect(m.low >= 42, `行が低くて押しにくい ${at}`);
       expect(m.cut.length === 0, `字が切れる ${at}`);
     }
@@ -172,7 +172,7 @@ await scenario('ホーム：ゲームが 1 列に並び、送らずに 1 画面�
   }
 });
 
-await scenario('ホームの動く絵：10 個とも動き、音名は設定の呼び方で出る。動きを減らす設定では止まる', async () => {
+await scenario('ホームの動く絵：11 個とも動き、音名は設定の呼び方で出る。動きを減らす設定では止まる', async () => {
   try {
     await open('#/', base({ global: { naming: 'german' } }));
     const look = () => page.evaluate(() => ({
@@ -183,12 +183,12 @@ await scenario('ホームの動く絵：10 個とも動き、音名は設定の�
       n: document.querySelectorAll('.gamecard .scene svg').length,
     }));
     const a = await look();
-    expect(a.n === 10 && a.still.length === 0, `動かない絵がある ${JSON.stringify(a)}`);
+    expect(a.n === 11 && a.still.length === 0, `動かない絵がある ${JSON.stringify(a)}`);
     expect(a.words.includes('G') && !a.words.includes('ソ'), `音名が設定と違う ${a.words}`);
     expect(a.both.every((n) => n <= 1), `絵が重なっている ${a.both}`);
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     const b = await look();
-    expect(b.still.length === 10 && b.both.every((n) => n === 1), `動きを減らす設定で止まらない ${JSON.stringify(b)}`);
+    expect(b.still.length === 11 && b.both.every((n) => n === 1), `動きを減らす設定で止まらない ${JSON.stringify(b)}`);
   } finally {
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   }
