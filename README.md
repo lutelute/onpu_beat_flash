@@ -168,7 +168,7 @@ src/
   render/
     staff.js         VexFlow で五線と音符を SVG にする
     rhythmScore.js   リズム譜（線 1 本の打楽器譜）と、拍 → 横の位置。percussion.js は、太鼓の楽譜と共通の部分
-    drumLane.js      太鼓ビートの流れる丸（canvas）。drumStage.js は背景・お客さん・飛ぶ丸、drumHud.js はゲージ・判定の字・点
+    drumLane.js      太鼓ビートの流れる丸（canvas）。drumStage.js は背景・お客さん・飛ぶ丸、drumHud.js はゲージ・判定の字・点、drumHitFx.js は判定の光（楽譜と共通。何を出すかは core/drumHit.js）
     drumScore.js     太鼓ビートの楽譜（段を先に描いておき、切り替わりは見せるだけにする）
     battleCanvas.js  オトバトルの絵（canvas。下の 4 つを組み合わせて 1 コマを描き、命中・突破などを演出にする）
     notation.js      canvas に楽譜を描く（五線・音部記号・全音符・加線・臨時記号。位置の計算はテスト済み）

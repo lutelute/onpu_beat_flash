@@ -1528,6 +1528,46 @@ await scenario('太鼓ビート：キー・面・ふち・2 本指が、正し�
   expect(g.grade === 'miss' && g.given === 'ka', `ちがう面が Miss にならない ${JSON.stringify(g)}`);
 });
 
+/** となりと離れた次の音を、off 秒ずらして叩く（other ならちがう面で。off が null なら叩かない）→ そのときの見せ方 */
+const drumShown = (off, other = false) => page.evaluate((late, wrong) => new Promise((resolve, reject) => {
+  const { game, now, press, shown } = window.__drum;
+  const until = performance.now() + 20000;
+  let mine = null;
+  const id = setInterval(() => {
+    if (performance.now() > until || document.body.dataset.phase !== 'run') { clearInterval(id); return reject(new Error('離れた音が来ない')); }
+    const t = now();
+    const list = game.singles;
+    mine ??= list.find((n, i) => n.t > t + 0.3 && n.t - (list[i - 1]?.t ?? -9) > 0.5 && (list[i + 1]?.t ?? Infinity) - n.t > 0.5);
+    for (const n of list) if (n !== mine && !n.judged && n.t <= t) press(n.item.kind);
+    if (!mine) return;
+    if (!mine.judged && late != null && t >= mine.t + late) press((mine.item.kind === 'don') !== wrong ? 'don' : 'ka');
+    if (!mine.judged) return;
+    clearInterval(id);
+    const { type, timing, side, tapped } = shown();
+    resolve({ type, timing, side, tapped });
+  }, 3);
+}), off, other);
+
+await scenario('太鼓ビート：ぴったり・早め・ちがう面・叩かない、で見せ方が替わる（流れる丸と楽譜）', async () => {
+  for (const view of ['lane', 'score']) {
+    await openDrum(drumStore({ view, rate: 0.6 }));
+    for (const [name, off, other, ok] of [
+      ['ぴったり', 0, false, (l) => l.type === 'perfect' && !l.timing],
+      ['早め', -0.085, false, (l) => l.type === 'great' && l.timing === '早め' && l.side === 'early'],
+      ['ちがう面', 0, true, (l) => l.type === 'wrong'],
+      ['叩かない', null, false, (l) => l.type === 'miss' && !l.tapped],
+    ]) {
+      // 混んでいて叩くのが遅れたときだけ、次の音でもう一度
+      let look;
+      for (let k = 0; k < 4 && !(look && ok(look)); k++) look = await drumShown(off, other);
+      expect(ok(look), `${view} の${name}が ${JSON.stringify(look)}`);
+      if (view === 'score') expect((await count(`.ds-note.judged.g-${look.type}`)) > 0, `楽譜の${name}の色が付かない`);
+    }
+    if (view === 'score') expect((await count('.g-wrong .ds-x')) > 0 && (await count('.g-miss .ds-x')) > 0, '楽譜に × が残らない');
+    await page.keyboard.press('Escape');
+  }
+}, 120);
+
 await scenario('太鼓ビート：何も叩かないと「もう一回！」。できなかったリズムのカードへ行って、結果に戻れる', async () => {
   await openDrum(drumStore());
   expect(await drumDone(80000), '曲が終わらない');
