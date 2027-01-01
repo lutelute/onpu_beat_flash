@@ -70,6 +70,69 @@ test('コマ：バンドとピアノで、1 コマの計算の時間とコマ落
   }
 });
 
+test('通し：自動で最後まで叩く。ほかで重い計算が走っているときと比べる', async (t) => {
+  for (const [name, tone, busy] of [['単独', 'band', false], ['混んでいる', 'band', true], ['混んでいる', 'piano', true]]) {
+    const ctx = await browser.createBrowserContext(); // 楽器は、まだ端末に無い
+    const p = await ctx.newPage();
+    await p.evaluateOnNewDocument((v) => {
+      window.__ONPU_E2E__ = true;
+      if (!localStorage.getItem('onpu-beat-flash.v1')) localStorage.setItem('onpu-beat-flash.v1', v);
+    }, JSON.stringify({ v: 1, gen: { drum: { level: 'easy' } }, mode: { drum: { song: 'twinkle', rate: 1.2, tone } } }));
+    await p.goto(`http://localhost:${PORT}/#/game/drum`);
+    await p.waitForSelector('.actions .btn.primary');
+    await p.$eval('.actions .btn.primary', (e) => e.click());
+    await p.waitForFunction(() => window.__drum?.game);
+    assert.equal(await p.evaluate(() => window.__drum.tone), tone);
+    let going = true;
+    const load = busy ? Promise.all([0, 1, 2].map(async () => { while (going) await page.evaluate(() => window.__checkBand('chairo', 20)); })) : null;
+    const r = await p.evaluate(() => new Promise((done) => {
+      const { game, now, press } = window.__drum;
+      let last = performance.now();
+      let gap = 0;
+      const id = setInterval(() => {
+        const at = performance.now();
+        gap = Math.max(gap, at - last);
+        last = at;
+        if (document.body.dataset.phase !== 'run') { clearInterval(id); return done({ miss: game.singles.filter((n) => n.grade === 'miss').length, n: game.singles.length, gap: Math.round(gap) }); }
+        for (const n of game.singles) if (!n.judged && n.t <= now() + 0.004) press(n.item.kind);
+      }, 4);
+    }));
+    going = false;
+    await load;
+    t.diagnostic(`${name}・${tone}：${r.n} 音のうち Miss ${r.miss}、叩く側がいちばん長く止まった時間 ${r.gap} ミリ秒`);
+    if (!busy) assert.equal(r.miss, 0);
+    await ctx.close();
+  }
+});
+
+test('端末にしまう：2 回めは通信なしで鳴る', async (t) => {
+  const ctx = await browser.createBrowserContext();
+  t.after(() => ctx.close());
+  const p = await ctx.newPage();
+  const got = [];
+  p.on('request', (r) => { if (r.url().endsWith('.mp3')) got.push(r.url().split('/').at(-1)); });
+  await p.evaluateOnNewDocument(() => { window.__ONPU_E2E__ = true; });
+  const play = async () => {
+    await p.waitForSelector('.songpick-open');
+    await p.$eval('.actions .btn.primary', (e) => e.click());
+    await p.waitForFunction(() => window.__drum?.game);
+    return p.evaluate(() => window.__drum.tone);
+  };
+  await p.goto(`http://localhost:${PORT}/#/game/drum`);
+  await p.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  assert.equal(await play(), 'band');
+  const first = got.splice(0);
+  const box = await p.evaluate(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (n) => [n, (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname)]))));
+  t.diagnostic(`読んだ楽器 ${first}、入れ物 ${Object.entries(box).map(([k, v]) => `${k}（${v.length}）`)}`);
+  assert.equal(box['sounds-onpu-1'].length, first.length);
+  const app = Object.entries(box).filter(([k]) => k.startsWith('onpu-')).flatMap(([, v]) => v);
+  assert.ok(app.includes('/sounds/index.json') && !app.some((x) => x.endsWith('.mp3')));
+  await p.setOfflineMode(true);
+  await p.reload({ waitUntil: 'load' });
+  assert.equal(await play(), 'band');
+  assert.deepEqual(got, []);
+});
+
 test('画面：始める前の画面の「曲の音」', async () => {
   const p = await browser.newPage();
   await p.evaluateOnNewDocument(() => { window.__ONPU_E2E__ = true; });
