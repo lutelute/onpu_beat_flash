@@ -45,6 +45,28 @@ export function wav(x, rate = RATE) {
   return new Uint8Array(out.buffer);
 }
 
+/** 前奏 → 1 番 → サビ → 間 → … の形のある曲（seconds 秒、120）。通しテストと、画面を撮るときに使う */
+export function popSong(seconds = 150) {
+  const x = wave(seconds);
+  const bars = Math.floor(seconds / 2);
+  for (let m = 0; m < bars; m++) {
+    const k = m % 40;
+    const chorus = k >= 20 && k < 36;
+    const v = k < 4 ? 0.35 : chorus ? 1 : 0.55;
+    const root = [48, 53, 55, 57][m % 4];
+    note(x, m * 2, 1.9, root - 12, 0.16 * v);
+    chord(x, m * 2, 1.9, [root + 12, root + 16, root + 19], 0.04 * v);
+    for (let b = 0; b < 4; b++) {
+      const t = m * 2 + b / 2;
+      if (k >= 4) hit(x, t, b % 2 ? 'snare' : 'kick', 0.4 * v);
+      if (chorus) { hit(x, t, 'hat', 0.1); hit(x, t + 0.25, 'hat', 0.1); }
+      if (k >= 4 && (b < 3 || chorus)) note(x, t, 0.3, root + 24 + [0, 4, 7, 4][(b + m) % 4], 0.13 * v);
+      if (chorus && b % 2) note(x, t + 0.25, 0.2, root + 31, 0.11);
+    }
+  }
+  return x;
+}
+
 /** 歌・ベース・太鼓の小さなバンド。beat(k) = k 拍めの秒 */
 export function band(x, { beats, beat, bar = 4, swing = 0, chords = [48, 53, 55, 48], drums = true }) {
   const MAJOR = [0, 4, 7];

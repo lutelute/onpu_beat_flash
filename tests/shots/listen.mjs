@@ -54,7 +54,7 @@ for (const [name, ids] of [['調整に使った曲', DEV], ['12 曲', TWELVE]]) 
       rows.push(row);
       const { found, bars } = ear.debug;
       tune.push({ id, bpm: truth.bpm, ranks: found.ranks });
-      t.diagnostic(`${rowText(row)}　${Math.round(performance.now() - from)}ms かたより ${row.lean.toFixed(1)} 確かさ ${ear.sure}${found.even ? '' : ' 追う'}　${found.ranks.slice(0, row.barOk ? 1 : 4).map((r) => `${r.bpm.toFixed(1)}(${r.score.toFixed(2)}/${r.echo.toFixed(2)}/${r.contrast.toFixed(2)}/${r.swap.toFixed(2)}/${r.tight.toFixed(2)})`).join(' ')}　3−4 ${bars.lead.toFixed(2)} ${bars.means.map((m) => m.map((v) => v.toFixed(1)).join(',')).join(' | ')}`);
+      t.diagnostic(`${rowText(row)}　${Math.round(performance.now() - from)}ms かたより ${row.lean.toFixed(1)} 大きさ ${ear.loud}dB 確かさ ${ear.sure}${found.even ? '' : ' 追う'}　${found.ranks.slice(0, row.barOk ? 1 : 4).map((r) => `${r.bpm.toFixed(1)}(${r.score.toFixed(2)}/${r.echo.toFixed(2)}/${r.contrast.toFixed(2)}/${r.swap.toFixed(2)}/${r.tight.toFixed(2)})`).join(' ')}　3−4 ${bars.lead.toFixed(2)} ${bars.means.map((m) => m.map((v) => v.toFixed(1)).join(',')).join(' | ')}`);
     }
     if (ids === DEV) writeFileSync(join(dir, 'ranks.json'), JSON.stringify(tune));
     t.diagnostic(`拍が合った ${rows.filter((r) => r.beatOk).length} / ${rows.length}、小節の頭が合った ${rows.filter((r) => r.barOk).length} / ${rows.length}`);

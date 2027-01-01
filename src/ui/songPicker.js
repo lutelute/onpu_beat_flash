@@ -156,7 +156,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
   const list = h('div', { class: 'sp-list', role: 'list', 'aria-label': '曲' });
   const tools = songTools({
     L, song: current, plan: () => ({}), find: (id) => shelf.song(id),
-    about: () => '著作権のある曲でも、ご自分の MIDI（.mid）や楽譜（.musicxml・.mxl）のファイルなら、この端末の中だけで遊べます。',
+    about: () => '買った曲やカラオケの音源（mp3・m4a・wav など）、MIDI（.mid）、楽譜（.musicxml・.mxl）のファイルで遊べます。曲はこの端末の中だけで使い、どこにも送りません。',
     onPick: (id) => {
       onPick(id);
       all = shelf.list();
@@ -178,7 +178,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
 
   function say() {
     const left = all.filter((x) => !known.has(x.id)).length;
-    status.textContent = !shown.length ? (view.shelf === 'fav' ? '♡ を押した曲が、ここに並びます' : view.shelf === 'own' ? '下のボタンから MIDI か楽譜のファイルを読み込むと、ここに並びます' : '当てはまる曲がありません')
+    status.textContent = !shown.length ? (view.shelf === 'fav' ? '♡ を押した曲が、ここに並びます' : view.shelf === 'own' ? '下のボタンから音源・MIDI・楽譜のファイルを読み込むと、ここに並びます' : '当てはまる曲がありません')
       : view.sort === 'stars' && left ? `★を数えています…（あと ${left} 曲）` : search.value.trim() ? `${shown.length} 曲` : '';
     status.hidden = !status.textContent;
   }
@@ -199,6 +199,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
   L.on(scroll, 'scroll', () => { scrolled = performance.now(); }, { passive: true });
   // この画面のキーは、後ろの画面（Enter ではじめる など）に渡さない
   L.on(window, 'keydown', (e) => {
+    if (el.inert) return; // 曲を聞き取っている札が、上にある
     if (e.key === 'Escape' && !e.isComposing) {
       e.preventDefault();
       e.stopImmediatePropagation();
