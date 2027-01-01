@@ -115,7 +115,10 @@ export async function mountDrum(root, { game, gen, life, query }) {
     return play && { events: previewBand(b.events), play };
   };
   // 自動テストから、音を書き出して測れるようにする
-  if (import.meta.env?.DEV || window.__ONPU_E2E__) window.__checkBand = async (...a) => (await import('../render/bandCheck.js')).checkBand(...a);
+  if (import.meta.env?.DEV || window.__ONPU_E2E__) {
+    window.__checkBand = async (...a) => (await import('../render/bandCheck.js')).checkBand(...a);
+    window.__renderSong = async (...a) => (await import('../render/bandCheck.js')).renderSong(...a);
+  }
   open();
 
   // ---------------- 始める前 ----------------

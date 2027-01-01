@@ -34,6 +34,9 @@ const FILL = {
   easy: [['q']], normal: [['e2', 'q'], ['e2', 'q']], hard: [['ess', 'sse', 'e2', 'q'], ['s4', 'sse', 'e2', 'q']], expert: [['s4', 'sse', 'e2', 'q'], ['s4', 'sse', 'e2', 'q']],
 };
 const TRI_FILL = { easy: [['q']], normal: [['t3', 't21', 'q']], hard: [['t3', 't21', 'q'], ['t3', 't21', 'q']], expert: [['t3', 't21', 'q'], ['s6', 't3', 't21', 'q']] };
+// 音源を聞き取った曲では、鳴っている音の場所に合う型を、ほかの型からも探す
+const SOFT = ['re', 'e2', 'eds', 'ses', 'ess', 'sse', 's4'];
+const SOFT_TRI = ['t21', 't12', 't3'];
 const PHRASE = 4; // 小節
 const MIN_SEC = 45; // はじめから入っている短い曲は、この長さになるまでくり返す
 
@@ -116,10 +119,20 @@ export function layoutOf(song, part) {
 }
 
 /** 4 小節ごとの区切りと、盛り上がり。弱起の音は次の区切りに入れる */
-function phrasesOf(lay, tune) {
+function phrasesOf(lay, tune, sections) {
   const { barAt, up, stride, rounds, total } = lay;
   const count = barAt.length - 1;
   const first = up > 0 ? 1 : 0;
+  if (sections?.length) {
+    // 音源を聞き取った曲：区切りも盛り上がりも、音の強さから決めてある（core/listen/song.js）
+    const list = sections.map(([head, heat], i) => ({ head, heat, b: i ? head - up : 0, round: 0 }));
+    list.forEach((p, i) => {
+      p.to = list[i + 1]?.b ?? total;
+      p.tune = tune.filter((x) => x.b >= p.b - EPS && x.b < p.to - EPS);
+      p.sec = lay.at(p.to) - lay.at(p.b);
+    });
+    return list;
+  }
   const heads = [];
   for (let i = first; i < count; i += PHRASE) {
     const from = barAt[i] - up - EPS;
@@ -176,10 +189,13 @@ function build(song, L, part) {
   // ---- 旋律 ----
   const tune = [];
   for (let round = 0; round < rounds; round++) {
-    for (const [b, d, m] of line) tune.push({ b: b + round * stride, d, m, round, own: true });
+    for (const [b, d, m, force = 0] of line) tune.push({ b: b + round * stride, d, m, force, round, own: true });
   }
   tune.sort((a, b) => a.b - b.b);
-  const phrases = phrasesOf(lay, tune);
+  const phrases = phrasesOf(lay, tune, song.sections);
+  // 音源を聞き取った曲だけ：何も鳴っていない拍には足さず、拍の頭のほかは、音の立ち上がりのあるところにだけ足す
+  const still = new Set(song.still);
+  const soft = song.soft && new Set([...song.soft, ...line.map(([b]) => Math.round(b * BEAT))]);
   const phraseAt = (b) => phrases.findLast((p) => b >= p.b - EPS) ?? phrases[0];
   const beats = []; // 1 拍ごと：{ bar, k: 小節の中の番号, tune: 旋律の音の場所 }
   bars.forEach((bar, j) => {
@@ -209,7 +225,7 @@ function build(song, L, part) {
   for (const n of tune) {
     const [lo, hi] = span.get(spanKey(n));
     n.v = hi > lo ? (n.m - lo) / (hi - lo) : 0.5;
-    n.worth = (n.tick % BEAT ? (n.tick % BEAT === BEAT / 2 ? 20 : 5) : n.beat.k === 0 ? 200 : n.beat.k === 2 ? 60 : 50) + Math.min(4, n.d) * 3 + n.v * 6;
+    n.worth = (n.tick % BEAT ? (n.tick % BEAT === BEAT / 2 ? 20 : 5) : n.beat.k === 0 ? 200 : n.beat.k === 2 ? 60 : 50) + Math.min(4, n.d) * 3 + n.v * 6 + n.force * 45; // force = 聞き取った音の強さ（音源の曲だけ）
   }
   // 区切りの頭と終わりは残す。ただし裏の音が、間隔の下限で拍の頭を追い出さないように
   for (const p of phrases) for (const n of [p.tune[0], p.tune.at(-1)]) if (n) { n.worth += n.tick % BEAT ? 25 : 90; n.edge = true; }
@@ -258,7 +274,7 @@ function build(song, L, part) {
 
   // ---- 拍を、型まで育てる ----
   const allow = ALLOW[L] && new Set(ALLOW[L]);
-  const ok = (beat) => beat && beat.g < last.b - EPS && beat.g > tune[0].b - 1 + EPS;
+  const ok = (beat) => beat && beat.g < last.b - EPS && beat.g > tune[0].b - 1 + EPS && !still.has(beat.g);
   // 旋律が「ン タタタ」と休んで入るところは、盛り上がるまで、休みのまま残す（のばしている音の上なら足してよい）
   const sounding = new Set();
   for (const n of tune) for (let g = Math.floor(n.b) + 1; g < n.b + n.d - 0.05; g++) sounding.add(g);
@@ -270,6 +286,7 @@ function build(song, L, part) {
     if (!ok(beat) || have.some((t) => !ticks.includes(t))) return 0;
     if (!beat.tune.every((t) => ticks.includes(t)) && !ticks.every((t) => beat.tune.includes(t))) return 0;
     if (ticks[0] === 0 && !have.includes(0) && !headOk(beat)) return 0;
+    if (soft && ticks.some((t) => t && !have.includes(t) && !soft.has(beat.g * BEAT + t))) return 0;
     const added = [];
     for (const t of ticks) {
       if (have.includes(t)) continue;
@@ -351,7 +368,7 @@ function build(song, L, part) {
         const chain = rng.weighted(from, (x) => x[1])[0];
         const now = size(beat);
         // 道すじの次の型。旋律の形と合わないときは、音の多い型のどれか
-        const tries = [...chain, ...(tri || feel === 'hop' ? [] : ['e2', 'ess', 'sse'])];
+        const tries = [...chain, ...(tri || feel === 'hop' ? [] : ['e2', 'ess', 'sse']), ...(soft ? (tri ? SOFT_TRI : SOFT) : [])];
         for (const id of tries) {
           if (TICKS[id].length <= now || (allow && !allow.has(id))) continue;
           if (L === 'expert' && id === 's4') {
