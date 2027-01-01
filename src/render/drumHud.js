@@ -63,7 +63,7 @@ export function makePen(ctx) {
 /** 楽譜の上の、ゲージと字の置き場。低い画面では 1 段にまとめる。bottom = ここから下に楽譜 */
 export function hudPlace(w, h) {
   if (h < 250) return { gauge: { x: 14, y: 5, w: w * 0.4, h: 22 }, y: 17, line: 25, popX: w * 0.53, comboX: w * 0.72, right: w - 14, bottom: 32 };
-  return { gauge: { x: 12, y: 7, w: w - 24, h: 32 }, y: 63, line: 34, popX: 60, comboX: w * 0.52, right: w - 14, bottom: 79 }; // 字の行は、提灯の「クリア」の字より下
+  return { gauge: { x: 12, y: 7, w: w - 24, h: 32 }, y: 62, line: 34, popX: 60, comboX: w * 0.52, right: w - 14, bottom: 77 }; // 字の行は、提灯の「クリア」の字より下
 }
 
 /**

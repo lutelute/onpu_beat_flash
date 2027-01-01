@@ -1420,8 +1420,8 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; m
 .dl-lamps { position: absolute; left: 0; top: 0; width: 100%; display: block; }
 .runbar .progress.drum-title { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 楽譜：上にゲージと字（canvas）、その下に段。弾いている段だけ、うすく色を敷く */
-.drum-score { position: absolute; inset: 0; color: var(--ink); }
-.ds-hud { position: absolute; inset: 0; width: 100%; height: 100%; }
+.drum-score { position: absolute; inset: 0; color: var(--ink); isolation: isolate; }
+.ds-hud { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; } /* 判定の光は、音符の上に重ねる */
 .ds-rows { position: absolute; left: 0; right: 0; display: grid; grid-auto-rows: minmax(0, 1fr); }
 .ds-slot { position: relative; border-radius: 14px; margin: 0 4px; }
 .ds-slot.now { background: var(--drum-band); }
@@ -1437,8 +1437,10 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; m
 .ds-acc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ds-trem { fill: none; stroke: var(--ink); stroke-width: 2.6; }
 .ds-rollbar { fill: var(--don); opacity: 0.22; }
-.ds-note.g-perfect { color: var(--ok); } .ds-note.g-great { color: color-mix(in srgb, var(--ok) 62%, var(--ka)); } .ds-note.g-good { color: var(--warn); } .ds-note.g-miss { color: var(--ng); }
-.ds-note.g-miss .vf-notehead { opacity: 0.55; }
+.ds-note.g-perfect { color: var(--hit-perfect); } .ds-note.g-great { color: var(--hit-great); } .ds-note.g-good { color: var(--hit-good); } .ds-note.g-wrong { color: var(--hit-wrong); } .ds-note.g-miss { color: var(--hit-miss); }
+.ds-note:is(.g-miss, .g-wrong) .vf-notehead { opacity: 0.4; }
+.ds-x { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .g-wrong .ds-x { stroke-width: 3; }
+.ds-x.edge { stroke: var(--paper); stroke-width: 4.5; } .g-wrong .ds-x.edge { stroke-width: 6; }
 .ds-word { font-size: 11.5px; font-weight: 700; text-anchor: middle; fill: var(--don-edge); } .ds-word.ka { fill: var(--ka); }
 .ds-hits { font-size: 14px; font-weight: 800; text-anchor: middle; fill: var(--don-edge); }
 .ds-no { font-size: 9.5px; font-weight: 700; fill: var(--sub); }
@@ -1451,7 +1453,7 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; m
 /* 太鼓：まん中の面がドン、ふちと外側がカッ。大きさは、この箱の幅と高さから決まる */
 .drum-pad { position: relative; flex: 0 0 40dvh; container-type: size; border-radius: 26px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; background: var(--surface-2); box-shadow: var(--in-s); }
 .drum-pad > * { position: absolute; margin: 0; padding: 0; border: 0; }
-.dp-face, .dp-rim, .dp-studs, .dp-light.don { left: 50%; top: 50%; translate: -50% -50%; border-radius: 50%; }
+.dp-face, .dp-rim, .dp-studs, .dp-light { left: 50%; top: 50%; translate: -50% -50%; border-radius: 50%; }
 .dp-rim { width: min(79cqw, 97cqh); height: min(79cqw, 97cqh); background: radial-gradient(circle, #6d4630 60%, #8a5b3d 66%, #5b3826); box-shadow: 0 6px 16px rgb(0 0 0 / 0.35); cursor: inherit; }
 .dp-studs { width: min(71cqw, 87cqh); height: min(71cqw, 87cqh); border: 5px dotted #e2b96a; pointer-events: none; }
 .dp-face { width: min(60cqw, 74cqh); height: min(60cqw, 74cqh); background: radial-gradient(circle at 42% 36%, #fffaf0, #f4e6cc 62%, #e0c79d); box-shadow: inset 0 0 0 3px rgb(90 56 34 / 0.35), 0 1px 6px rgb(0 0 0 / 0.4); color: #6a3d1d; display: grid; place-content: center; justify-items: center; gap: 8px; cursor: inherit; }
@@ -1460,15 +1462,16 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; m
 .drum-pad button:focus-visible { outline: 3px solid var(--accent); outline-offset: -5px; }
 .dp-side { top: 12px; display: flex; align-items: center; gap: 6px; color: var(--ka); font-size: 16px; line-height: 1; pointer-events: none; }
 .dp-side.l { left: 14px; } .dp-side.r { right: 14px; flex-direction: row-reverse; }
+/* 叩いた手ごたえだけを、おだやかに（合っているかどうかは、上の丸と音符で見せる）。濃さは drumPad.js */
 .dp-light { opacity: 0; pointer-events: none; }
 .dp-light.don { width: min(60cqw, 74cqh); height: min(60cqw, 74cqh); background: radial-gradient(circle, rgb(255 190 90 / 0.95), rgb(240 120 30 / 0.55)); }
-.dp-light.ka { inset: 0; background: color-mix(in srgb, var(--ka) 55%, transparent); }
-.dp-mark { width: 92px; height: 92px; margin: -46px 0 0 -46px !important; border-radius: 50%; opacity: 0; pointer-events: none; border: 5px solid var(--don-edge) !important; }
+.dp-light.ka { width: min(79cqw, 97cqh); height: min(79cqw, 97cqh); background: radial-gradient(closest-side, transparent 76%, #a9c8ff 77%); }
+.dp-mark { width: 56px; height: 56px; margin: -28px 0 0 -28px !important; border-radius: 50%; opacity: 0; pointer-events: none; border: 2px solid #8a3d07 !important; }
 .dp-mark[data-kind='ka'] { border-color: #fff !important; }
 /* 低い画面（横向きのスマホ）：横長の太鼓。まん中がドン、左右がカッ */
 @media (max-height: 520px) and (min-width: 560px) {
   .drum-pad { flex-basis: clamp(116px, 36dvh, 170px); }
-  .dp-rim { width: 76cqw; height: 98cqh; background: radial-gradient(closest-side, #6d4630 60%, #8a5b3d 80%, #5b3826); } .dp-studs { width: 69cqw; height: 89cqh; border-width: 4px; }
+  .dp-rim, .dp-light.ka { width: 76cqw; height: 98cqh; } .dp-rim { background: radial-gradient(closest-side, #6d4630 60%, #8a5b3d 80%, #5b3826); } .dp-studs { width: 69cqw; height: 89cqh; border-width: 4px; }
   .dp-face, .dp-light.don { width: 58cqw; height: 78cqh; }
   .dp-side { top: 50%; translate: 0 -50%; font-size: 19px; }
 }
