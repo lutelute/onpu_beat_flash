@@ -170,7 +170,7 @@ export function setupScreen({ root, L, game, gen, modeTitle, modeFields, get, se
   root.replaceChildren(...[
     h('p', { class: 'lead' }, game.lead),
     practice?.first ? practiceBtn : null,
-    ['tap', 'battle', 'rhythm', 'flash', 'pitch', 'quick', 'chord'].includes(game.id) ? midiPanel(L, true) : null,
+    ['tap', 'drum', 'battle', 'rhythm', 'flash', 'pitch', 'quick', 'chord'].includes(game.id) ? midiPanel(L, true) : null,
     sharedSeed ? h('p', { class: 'notice' }, `共有された設定と問題（問題番号 #${sharedSeed}）で開きました。「はじめる」でその問題が出ます。`) : null,
     // 横長の画面では 2 列（style.css の .cols）
     h('div', { class: 'cols' }, h('div', { class: 'col' }, modeFirst ? modeCard : genCard), h('div', { class: 'col' }, modeFirst ? genCard : modeCard, moreCard)),

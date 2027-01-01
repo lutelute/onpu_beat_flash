@@ -43,7 +43,9 @@
   --bar-h: 80px;
   /* ゲームごとの色（アイコン・小さな札の文字） */
   --t-flash: #8a5000; --t-quick: #07665c; --t-rhythm: #ab3822; --t-battle: #a82a50; --t-tap: #96336a; --t-pitch: #5d42b4;
-  --t-interval: #2357ae; --t-chord: #216837; --t-tuner: #085e79; --t-sing: #566108; --t-neutral: #4a5361;
+  --t-interval: #2357ae; --t-chord: #216837; --t-tuner: #085e79; --t-sing: #566108; --t-drum: #7d2f9c; --t-neutral: #4a5361;
+  /* 太鼓ビートの音：ドン（塗った丸）・カッ（輪）・流れる帯 */
+  --don: #e2711d; --don-edge: #8a3d07; --ka: #2a55b5; --ka-in: #f3f7ff; --drum-band: rgb(60 80 120 / 0.09);
   /* ビートパッド */
   --d-kick: #155d7e; --d-snare: #ae355b; --d-hat: #166750; --d-open: #73509b;
   /* なぞって採点の帯 */
@@ -58,7 +60,8 @@
     --ok: #52cf8f; --ok-soft: #1f3a2e; --ng: #ff8f86; --ng-soft: #43282a; --warn: #e8b04a;
     --key-w: linear-gradient(#383e49, #4a515f); --key-b: linear-gradient(#23262c, #0f1114); --key-edge: rgb(0 0 0 / 0.45);
     --t-flash: #f0b44b; --t-quick: #4fc7b8; --t-rhythm: #f5937c; --t-battle: #f27a9b; --t-tap: #ef8ec0; --t-pitch: #b9a6f5;
-    --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-neutral: #b3bac6;
+    --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-drum: #dd98f6; --t-neutral: #b3bac6;
+    --don: #ff9a3d; --don-edge: #ffe2c2; --ka: #86b1ff; --ka-in: #18202f; --drum-band: rgb(255 255 255 / 0.06);
     --d-kick: #6fc0e4; --d-snare: #f58fae; --d-hat: #5fceab; --d-open: #c3a4ec;
     --lane-bar: rgb(195 212 90 / 0.24); --lane-bar-past: rgb(195 212 90 / 0.12); --lane-row: rgb(255 255 255 / 0.035);
     color-scheme: dark;
@@ -71,7 +74,8 @@
   --ok: #52cf8f; --ok-soft: #1f3a2e; --ng: #ff8f86; --ng-soft: #43282a; --warn: #e8b04a;
   --key-w: linear-gradient(#383e49, #4a515f); --key-b: linear-gradient(#23262c, #0f1114); --key-edge: rgb(0 0 0 / 0.45);
   --t-flash: #f0b44b; --t-quick: #4fc7b8; --t-rhythm: #f5937c; --t-battle: #f27a9b; --t-tap: #ef8ec0; --t-pitch: #b9a6f5;
-  --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-neutral: #b3bac6;
+  --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-drum: #dd98f6; --t-neutral: #b3bac6;
+  --don: #ff9a3d; --don-edge: #ffe2c2; --ka: #86b1ff; --ka-in: #18202f; --drum-band: rgb(255 255 255 / 0.06);
   --d-kick: #6fc0e4; --d-snare: #f58fae; --d-hat: #5fceab; --d-open: #c3a4ec;
   --lane-bar: rgb(195 212 90 / 0.24); --lane-bar-past: rgb(195 212 90 / 0.12); --lane-row: rgb(255 255 255 / 0.035);
   color-scheme: dark;
@@ -89,6 +93,7 @@
 [data-tone='chord'] { --tone: var(--t-chord); }
 [data-tone='tuner'] { --tone: var(--t-tuner); }
 [data-tone='sing'] { --tone: var(--t-sing); }
+[data-tone='drum'] { --tone: var(--t-drum); }
 [data-tone='neutral'] { --tone: var(--t-neutral); }
 
 /* ---------- 土台 ---------- */
@@ -240,6 +245,8 @@ body[data-screen='home'] .top-inner { height: var(--top); min-height: 0; padding
 .sc-pad-on { opacity: 0; }
 .sc-pad-on[data-k='0'] { fill: var(--d-kick); } .sc-pad-on[data-k='1'] { fill: var(--d-snare); } .sc-pad-on[data-k='2'] { fill: var(--d-hat); }
 .sc-lane { fill: var(--tone); opacity: 0.24; }
+.sc-skin { fill: var(--bg); stroke: var(--sub); stroke-width: 2; }
+.sc-loop { fill: var(--paper); stroke: var(--tone); stroke-width: 3.6; }
 .sc-voice { stroke-width: 2.8; stroke-dasharray: 100; }
 .sc-ok { stroke: var(--ok); stroke-width: 4; }
 .sc-ring3, .sc-ask, .sc-turn3:not([style*='0']), .sc-turn2[style*='1'] { opacity: 0; }
@@ -306,7 +313,12 @@ body[data-screen='home'] .top-inner { height: var(--top); min-height: 0; padding
 @media (max-width: 374px) { .home { --sw: 58px; --sh: 32px; } }
 @media (max-width: 349px) { .with-short { display: block; } .with-short > .gamecard { min-height: 44px; } .shortcuts { padding: 0 0 8px 70px; } .home { --sw: 48px; grid-template-columns: minmax(0, 1fr) 116px; } .home-games { grid-template-rows: none !important; } .gamelist { grid-auto-rows: auto; } }
 /* 背の低いスマホ：すきまを詰めて、少なくともゲームは全部見えるように */
-@media (max-width: 639px) and (max-height: 655px) { .home, .home-games { gap: 6px; } .gamelist > * { min-height: 42px; } }
+@media (max-width: 639px) and (max-height: 655px) {
+  body[data-screen='home'] { --top: 46px; } body[data-screen='home'] .top-inner { padding-block: 3px; }
+  body[data-screen='home'] main { padding-block: 3px calc(4px + env(safe-area-inset-bottom)); }
+  .home, .home-games { gap: 5px; } .gamelist > * { min-height: 42px; } .tools { padding: 0 2px; } .tool { min-height: 42px; }
+  .hero .btn { min-height: 42px; }
+}
 /* 設定と「アカウント」は上の帯にもあるので、スマホでは省く */
 @media (max-width: 639px) { .tool.top { display: none; } }
 /* 背の高いスマホ：光る五線も出す */
@@ -1391,6 +1403,47 @@ body[data-phase='run'] main.midi-play > .pad .key { min-height: 52px; }
   .pad-chroma .piano { max-width: 980px; height: clamp(170px, 26dvh, 250px); }
   main:has(> .stage-wrap.battle) > .pad-chroma .piano { max-width: min(980px, 100% - 150px); }
 }
+/* ---------- 太鼓ビート ---------- */
+/* 演奏中：上の帯 → レーン → 太鼓。どの大きさでも、送らずに全部見える */
+body[data-phase='run'] main:has(> .stage-wrap.drum-stage):has(> .drum-pad.drum-pad) { display: flex; flex-direction: column; gap: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; min-height: 0; max-height: 460px; margin: 0; border-radius: 22px; overflow: hidden; background: var(--paper); box-shadow: -1px -1px 2px var(--lo), 1px 1px 2px var(--hi); }
+.drum-stage::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: var(--in-s); }
+.drum-lane { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.runbar .progress.drum-title { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 太鼓：まん中の面がドン、ふちと外側がカッ。大きさは、この箱の幅と高さから決まる */
+.drum-pad { position: relative; flex: 0 0 40dvh; container-type: size; border-radius: 26px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; background: var(--surface-2); box-shadow: var(--in-s); }
+.drum-pad > * { position: absolute; margin: 0; padding: 0; border: 0; }
+.dp-face, .dp-rim, .dp-studs, .dp-light.don { left: 50%; top: 50%; translate: -50% -50%; border-radius: 50%; }
+.dp-rim { width: min(79cqw, 97cqh); height: min(79cqw, 97cqh); background: radial-gradient(circle, #6d4630 60%, #8a5b3d 66%, #5b3826); box-shadow: 0 6px 16px rgb(0 0 0 / 0.35); cursor: inherit; }
+.dp-studs { width: min(71cqw, 87cqh); height: min(71cqw, 87cqh); border: 5px dotted #e2b96a; pointer-events: none; }
+.dp-face { width: min(60cqw, 74cqh); height: min(60cqw, 74cqh); background: radial-gradient(circle at 42% 36%, #fffaf0, #f4e6cc 62%, #e0c79d); box-shadow: inset 0 0 0 3px rgb(90 56 34 / 0.35), 0 1px 6px rgb(0 0 0 / 0.4); color: #6a3d1d; display: grid; place-content: center; justify-items: center; gap: 8px; cursor: inherit; }
+.dp-face b { font-size: min(9cqw, 13cqh, 34px); line-height: 1; letter-spacing: 0.06em; }
+.dp-keys { display: flex; gap: 8px; } .dp-keys kbd, .dp-side kbd { font-size: 12px; opacity: 0.75; }
+.drum-pad button:focus-visible { outline: 3px solid var(--accent); outline-offset: -5px; }
+.dp-side { top: 12px; display: flex; align-items: center; gap: 6px; color: var(--ka); font-size: 16px; line-height: 1; pointer-events: none; }
+.dp-side.l { left: 14px; } .dp-side.r { right: 14px; flex-direction: row-reverse; }
+.dp-light { opacity: 0; pointer-events: none; }
+.dp-light.don { width: min(60cqw, 74cqh); height: min(60cqw, 74cqh); background: radial-gradient(circle, rgb(255 190 90 / 0.95), rgb(240 120 30 / 0.55)); }
+.dp-light.ka { inset: 0; background: color-mix(in srgb, var(--ka) 55%, transparent); }
+.dp-mark { width: 92px; height: 92px; margin: -46px 0 0 -46px !important; border-radius: 50%; opacity: 0; pointer-events: none; border: 5px solid var(--don-edge) !important; }
+.dp-mark[data-kind='ka'] { border-color: #fff !important; }
+/* 低い画面（横向きのスマホ）：横長の太鼓。まん中がドン、左右がカッ */
+@media (max-height: 520px) and (min-width: 560px) {
+  .drum-pad { flex-basis: clamp(116px, 36dvh, 170px); }
+  .dp-rim { width: 76cqw; height: 98cqh; background: radial-gradient(closest-side, #6d4630 60%, #8a5b3d 80%, #5b3826); } .dp-studs { width: 69cqw; height: 89cqh; border-width: 4px; }
+  .dp-face, .dp-light.don { width: 58cqw; height: 78cqh; }
+  .dp-side { top: 50%; translate: 0 -50%; font-size: 19px; }
+}
+/* 始める前：選んでいる曲の札 */
+.song-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.song-now { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.song-title { font-size: 20px; line-height: 1.35; }
+.song-now small { color: var(--sub); font-size: 13px; }
+.song-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.song-stars { color: var(--t-drum); }
+.lean-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; } .lean-row p { margin: 0; font-weight: 700; }
+.tile.wide { grid-column: span 2; }
+
 /* 始める前・結果・そのほかの画面：横長なら 2 列に並べて、下へ送る量を減らす */
 @media (min-width: 800px) and (min-aspect-ratio: 1) {
   body:not([data-screen='home']) { --page: 1160px; }

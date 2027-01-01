@@ -13,7 +13,7 @@ import { dayBefore, daysBetween } from './daily.js';
 
 /** 自己ベストの数・答えた回数には入れない印（core/sync.js の countData） */
 export const EXP_SPACE = 'exp';
-export const isGrowthRecord = (key) => /^(day|max|songdone|scaledone|badge)\|/.test(key);
+export const isGrowthRecord = (key) => /^(day|max|songdone|scaledone|drumdone|badge)\|/.test(key);
 
 const QUEST_EXP = 10; // 課題 1 つ
 const FULL_EXP = 20; // 3 つ全部のおまけ
