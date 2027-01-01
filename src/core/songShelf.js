@@ -12,19 +12,20 @@ const BUILTIN = {
 
 /**
  * @param book 曲集の行（BOOK）
- * @param mine () => 読み込んだ曲
+ * @param mine () => 読み込んだ曲（MIDI・楽譜）
+ * @param audio 読み込んだ曲（音源）：{ rows() → [{ id, title, by }], song(番号) → 曲 | undefined }
  */
-export function makeShelf(book, mine = () => []) {
+export function makeShelf(book, mine = () => [], audio = { rows: () => [], song: () => undefined }) {
   const made = new Map(SONGS.map((s) => [s.id, s]));
   const raw = new Map(book.map((x) => [x.id, x]));
   const fixed = [
     ...SONGS.map((s) => ({ id: s.id, title: s.title, by: s.note, yomi: BUILTIN[s.id]?.[0] ?? '', genre: BUILTIN[s.id]?.[1] ?? 'F', own: false })),
     ...book.map((x) => ({ id: x.id, title: x.title, by: x.by, yomi: x.yomi, genre: x.genre, own: false })),
   ];
-  const own = (id) => mine().find((s) => s.id === id);
+  const own = (id) => mine().find((s) => s.id === id) ?? audio.song(id);
   return {
     /** 一覧（読み込んだ曲が先） */
-    list: () => [...mine().map((s) => ({ id: s.id, title: s.title, by: s.note, yomi: '', genre: 'own', own: true })), ...fixed],
+    list: () => [...audio.rows().map((s) => ({ ...s, yomi: '', genre: 'own', own: true })), ...mine().map((s) => ({ id: s.id, title: s.title, by: s.note, yomi: '', genre: 'own', own: true })), ...fixed],
     has: (id) => made.has(id) || raw.has(id) || !!own(id),
     /** 番号から曲を。無ければ（消した・ほかの端末の曲など）はじめの曲 */
     song(id) {

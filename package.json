@@ -1,7 +1,7 @@
 {
   "name": "onpu-beat-flash",
   "private": true,
-  "version": "2.10.1",
+  "version": "2.11.0",
   "type": "module",
   "homepage": "https://lutelute.github.io/onpu_beat_flash/",
   "scripts": {

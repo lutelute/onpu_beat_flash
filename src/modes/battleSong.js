@@ -6,6 +6,7 @@ import { playTimeline, songEvents } from '../render/songPlayer.js';
 import { importButton } from '../ui/songImport.js';
 import { planSong } from '../core/songs.js';
 import { addSong, removeSong, songById } from '../core/songStore.js';
+import { removeAudio, restoreAudio } from '../core/audioStore.js';
 
 /**
  * @param o.song   () => いまの曲の番号
@@ -17,13 +18,13 @@ import { addSong, removeSong, songById } from '../core/songStore.js';
  */
 export function songTools({ song, plan, onPick, L, find = songById, about: say = null }) {
   let player = null;
-  const load = importButton({ L, onSong: (s) => onPick(s.id) });
+  const load = importButton({ L, onSong: (s) => onPick(s.id), audio: !!say });
   const playBtn = h('button', { type: 'button', class: 'btn', onclick: listen }, '試し聞き');
   const delBtn = h('button', { type: 'button', class: 'linkbtn danger', onclick: () => {
     const s = find(song());
     if (!s.own) return;
-    removeSong(s.id);
-    toast(`「${s.title}」を消しました`, { ms: 8000, action: { label: '元に戻す', run: () => { addSong(s); if (L.alive) onPick(s.id); } } });
+    const kept = s.audio ? removeAudio(s.id) : removeSong(s.id);
+    toast(`「${s.title}」を消しました`, { ms: 8000, action: { label: '元に戻す', run: () => { if (s.audio) restoreAudio(kept); else addSong(s); if (L.alive) onPick(s.id); } } });
     onPick('twinkle');
   } }, 'この曲を消す');
   const about = h('p', { class: 'field-note' });

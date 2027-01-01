@@ -17,6 +17,8 @@ import { SPEEDS } from '../../src/core/battleEngine.js';
 import { isGrowthRecord } from '../../src/core/growth.js';
 import { cardOf, rhythmPattern } from '../../src/generators/rhythmPattern.js';
 import { makeRng } from '../../src/core/rng.js';
+import { TWELVE, judge, rowText } from '../lib/listenJudge.js';
+import { popSong, wav } from '../lib/synth.js';
 
 const CHROME = process.env.CHROME || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -1980,6 +1982,250 @@ await scenario('太鼓ビート（バンドの音）：感じ 10 種の音を書
   }
   expect(!bad.length, bad.join('\n'));
 }, 480);
+
+// ---- 太鼓ビート：音源の曲 ----
+/** 書き出した 16 ビットの波形（base64）→ WAV のファイルの中身 */
+const wavOf = (pcm, rate = 44100) => {
+  const raw = Buffer.from(pcm, 'base64');
+  const x = Float32Array.from({ length: raw.length / 2 }, (_, i) => raw.readInt16LE(2 * i) / 32768);
+  return wav(x, rate);
+};
+const pickFile = async (p, path) => (await p.$('.song-own input[type=file]')).uploadFile(path);
+const toastText = () => page.$$eval('.toast.show', (es) => es.map((e) => e.textContent).join(' '));
+const leftResult = async (label) => {
+  await page.evaluate((t) => [...document.querySelectorAll('.result-actions .btn')].find((b) => b.textContent === t).click(), label);
+  await page.waitForSelector('.songpick-open');
+};
+async function inTemp(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'onpu-audio-'));
+  try {
+    await fn((name, bytes) => { const path = join(dir, name); writeFileSync(path, bytes); return path; });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+await scenario('太鼓ビート（音源）：書き出した曲の WAV を読み込むと拍が合い、丸と楽譜で最後まで遊べる。通信はせず、開き直しても残り、消せる', async () => {
+  await inTemp(async (put) => {
+    await openDrum(drumStore({ rate: 0.8, tone: 'piano' }), false);
+    const truth = await page.evaluate(() => window.__renderSong('furudokei', 32));
+    const path = put('ためしの音源.wav', wavOf(truth.pcm));
+    await sleep(3000); // アカウントの部品が動き出すまで
+    const sent = [];
+    // ブラウザが自分で読み直すアプリの絵（favicon）のほかは、1 つも無いこと
+    const watch = (r) => { if (!/^(data|blob):/.test(r.url()) && !(r.method() === 'GET' && r.url() === `${BASE}favicon-32.png`)) sent.push(`${r.method()} ${r.url()}`); };
+    page.on('request', watch);
+    await pickFile(page, path);
+    expect(await waitFor(async () => (await text('.song-title')) === 'ためしの音源', 60000), `曲にならない ${await text('.song-title')}`);
+    expect((await toastText()).includes('拍を直す'), `知らせ ${await toastText()}`);
+    expect(!(await page.$('[data-fk="rate"]')) && !(await page.$('[data-fk="tone"]')) && !(await page.$('[data-fk="span"]')) && !!(await page.$('[data-fk="music"]')), '音源の曲に、使えない項目が出る');
+    expect(((await text('.song-card')) ?? '').includes('どこにも送りません'), '送らないことが書いていない');
+    const play = async (what) => {
+      await runDrum();
+      const got = await page.evaluate(() => { const { tone, tune, chart } = window.__drum; return { tone, rate: !!document.querySelector('[data-tool="rate"]'), at: tune.audio.at, beats: chart.beats, n: chart.notes.length }; });
+      expect(got.tone === 'audio' && !got.rate && got.n > 15, `${what}：音源の曲で始まらない ${JSON.stringify(got)}`);
+      const off = truth.beats.slice(2, -2).map((t) => Math.min(...got.beats.map((s) => Math.abs(s + got.at - t)))).sort((a, b) => a - b);
+      expect(off[off.length >> 1] < 0.015, `${what}：拍のずれ ${off[off.length >> 1]}`);
+      await drumBot();
+      if (what === '丸') {
+        // 一時停止しても、止めたところの 1 小節前から続く
+        await page.waitForFunction(() => window.__drum.heard() > 6);
+        await page.keyboard.press('Escape');
+        expect(await drumPaused(), '止まらない');
+        expect(!(await page.$('.drum-pause [data-tool="rate"]')), '札に速さが出る');
+        const at = await page.evaluate(() => window.__drum.heard());
+        await sleep(500);
+        await page.keyboard.press('Escape');
+        expect(await waitFor(drumGoing, 3000), '続かない');
+        const plan = await page.evaluate(() => window.__drum.plan());
+        expect(plan.from < at && at - plan.from < 5.5, `続けるところ ${at} → ${plan.from}`);
+      }
+      expect(await drumDone(70000), `${what}：終わらない`);
+      expect(((await text('.result h2')) ?? '').match(/フルコンボ|クリア/), `${what}：${await text('.result h2')} ${await text('.tiles')}`);
+    };
+    await play('丸');
+    page.off('request', watch);
+    expect(!sent.length, `通信した ${sent}`);
+    const { records, mode } = await drumSaved();
+    const key = `drum|${mode.drum.song}|easy|1`;
+    expect(mode.drum.song.startsWith('au-') && records[key] > 0 && mode.drum.rate === 0.8, `記録 ${JSON.stringify(records)}`);
+    // 開き直しても残っていて、楽譜でも遊べる
+    await page.evaluate((k) => { const db = JSON.parse(localStorage.getItem(k)); db.mode.drum.view = 'score'; localStorage.setItem(k, JSON.stringify(db)); }, KEY);
+    await page.goto(`${BASE}?again`, { waitUntil: 'load' });
+    await page.goto(`${BASE}#/game/drum`, { waitUntil: 'load' });
+    await page.waitForSelector('.songpick-open');
+    expect((await text('.song-title')) === 'ためしの音源' && ((await text('.best')) ?? '').includes('点'), `開き直すと残っていない ${await text('.song-title')} ${await text('.best')}`);
+    await play('楽譜');
+    await leftResult('曲を選ぶ');
+    // 消す：一覧から無くなり、開き直しても無い
+    await page.waitForSelector(`.songrow[data-song="${mode.drum.song}"]`);
+    await page.click(`.songrow[data-song="${mode.drum.song}"] .sr-play`);
+    expect(await waitFor(async () => (await text(`.songrow[data-song="${mode.drum.song}"] .sr-play`)) === '■', 8000), '試し聞きが始まらない');
+    await page.$eval('.songpick .linkbtn.danger', (e) => e.click());
+    expect(await waitFor(async () => !(await page.$(`.songrow[data-song="${mode.drum.song}"]`)), 3000), '消えない');
+    await page.goto(`${BASE}?gone`, { waitUntil: 'load' });
+    await page.goto(`${BASE}#/game/drum`, { waitUntil: 'load' });
+    await page.waitForSelector('.songpick-open');
+    await page.click('.songpick-open');
+    await page.waitForSelector('.songrow');
+    expect(!(await page.$('.songrow[data-song^="au-"]')), '開き直すと戻っている');
+  });
+}, 240);
+
+await scenario('太鼓ビート（音源）：長い曲は 1 番だけと全部。拍を直すと譜面が変わり、開き直しても残る', async () => {
+  await inTemp(async (put) => {
+    await openDrum(drumStore(), false);
+    await pickFile(page, put('長い曲.wav', wav(popSong(130))));
+    expect(await waitFor(async () => (await text('.song-title')) === '長い曲', 60000), '曲にならない');
+    const len = async () => { const [m, s] = (await text('.song-facts > :nth-child(2)')).split(':').map(Number); return 60 * m + s; };
+    expect((await page.$eval('[data-fk="span"][data-oid="one"]', (e) => e.getAttribute('aria-checked'))) === 'true', 'はじめが「1 番だけ」でない');
+    const one = await len();
+    await page.click('[data-fk="span"][data-oid="all"]');
+    const all = await len();
+    expect(one >= 60 && one <= 118 && all >= 124 && all <= 132, `長さ ${one}・${all}`);
+    await page.click('[data-fk="span"][data-oid="one"]');
+    const bpm = async () => Number((await text('.song-facts')).match(/♩ = (\d+)/)[1]);
+    expect((await bpm()) === 120, `速さ ${await bpm()}`);
+    // 拍を直す
+    await page.click('.beatfix-open');
+    await page.waitForFunction(() => window.__beatFix?.going());
+    const grid = () => page.evaluate(() => window.__beatFix.grid());
+    const g0 = await grid();
+    const press = (name) => page.$eval(`[data-fix="${name}"]`, (e) => e.click());
+    await press('double');
+    expect(Math.round((await grid()).tempos[0][1]) === 240, '2 倍にならない');
+    await press('half');
+    await press('half');
+    expect(Math.round((await grid()).tempos[0][1]) === 60, '半分にならない');
+    await press('double');
+    await press('early');
+    await press('early');
+    await press('late');
+    expect(Math.abs((await grid()).at - g0.at + 0.01) < 1e-6, '10 ミリ秒ずれない');
+    await press('shift');
+    expect(Math.abs((await grid()).at - g0.at - 0.49) < 0.002, '頭がずれない');
+    await press('three');
+    expect((await grid()).bar === 3 && ((await text('.bf-facts')) ?? '').includes('3拍子'), '3 拍子にならない');
+    await press('four');
+    // 自分で叩く：曲の 1 秒ごと（半分の速さ）に 8 回
+    await page.$eval('.bf-tap', (e) => e.click());
+    await page.evaluate(() => new Promise((done) => {
+      let next = Math.ceil(window.__beatFix.heard() / 2) * 2;
+      let n = 0;
+      const id = setInterval(() => {
+        if (window.__beatFix.heard() < next) return;
+        next++;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+        if (++n === 8) { clearInterval(id); done(); }
+      }, 4);
+    }));
+    const tapped = await grid();
+    expect(Math.abs(tapped.tempos[0][1] - 60) < 0.1, `叩いた速さ ${JSON.stringify(tapped)}`);
+    await page.click('.bf-save');
+    await page.waitForSelector('.songpick-open');
+    expect((await bpm()) === 60, `直した速さにならない ${await bpm()}`);
+    await sleep(500);
+    await page.goto(`${BASE}?fixed`, { waitUntil: 'load' });
+    await page.goto(`${BASE}#/game/drum`, { waitUntil: 'load' });
+    await page.waitForSelector('.songpick-open');
+    expect((await bpm()) === 60, `開き直すと戻る ${await bpm()}`);
+    // 曲を鳴らさなくても始まる。やめると戻る
+    await page.$eval('[data-fk="music"]', (e) => e.click());
+    await runDrum();
+    await page.waitForFunction(() => window.__drum.heard() > 1);
+    await page.evaluate(() => [...document.querySelectorAll('.runbar .btn')].find((b) => b.textContent === 'やめる').click());
+    expect(await waitFor(async () => !!(await page.$('.songpick-open, .result')), 3000), 'やめられない');
+  });
+}, 150);
+
+await scenario('太鼓ビート（音源）：mp3 も開ける。壊れた・音の無い・短すぎる・大きすぎるファイルは、わけが出る。オトバトルでは読まない', async () => {
+  await inTemp(async (put) => {
+    await openDrum(drumStore(), false);
+    for (const [name, bytes, want] of [
+      ['こわれた.mp3', Buffer.from('これは音ではありません'.repeat(200)), '鍵がかかっていて'],
+      ['からっぽ.m4a', Buffer.alloc(0), '開けませんでした'],
+      ['無音.wav', wav(new Float32Array(22050 * 20)), '音が入っていない'],
+      ['一秒.wav', wav(popSong(2).subarray(0, 22050)), '短すぎます'],
+    ]) {
+      await pickFile(page, put(name, bytes));
+      expect(await waitFor(async () => (await toastText()).includes(want), 20000), `${name}：${await toastText()}`);
+      expect(!(await page.$('.listen-card')) && (await text('.song-title')) === 'きらきら星', `${name}：画面が戻らない`);
+    }
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(61 * 1024 * 1024)], '大きい.mp3', { type: 'audio/mpeg' }));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    expect(await waitFor(async () => (await toastText()).includes('60MB'), 10000), `大きい：${await toastText()}`);
+    // 本物の mp3（このアプリの楽器の音）を、落として読み込む
+    await page.evaluate(async () => {
+      const bytes = await (await fetch('sounds/piano.mp3')).arrayBuffer();
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'ピアノの音.mp3', { type: 'audio/mpeg' }));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    expect(await waitFor(async () => (await text('.song-title')) === 'ピアノの音', 60000), `mp3 が開けない ${await toastText()}`);
+    await open('#/game/battle?play=song', base());
+    await (await page.waitForSelector('.song-tools input[type=file]')).uploadFile(put('曲.mp3', Buffer.from('ID3')));
+    expect(await waitFor(async () => (await toastText()).includes('太鼓ビート'), 5000), `オトバトル：${await toastText()}`);
+  });
+}, 120);
+
+await scenario('太鼓ビート（音源）：1 枚にまとめたオフライン版でも、通信なしで読み込んで遊べる', async () => {
+  await inTemp(async (put) => {
+    const path = put('手もとの曲.wav', wav(popSong(40)));
+    const ctx = await browser.createBrowserContext();
+    try {
+      const p = await ctx.newPage();
+      const errs = [];
+      const others = [];
+      p.on('pageerror', (e) => errs.push(e.message));
+      await p.evaluateOnNewDocument(() => { window.__ONPU_E2E__ = true; });
+      const file = pathToFileURL(join(outDir ?? join(import.meta.dirname, '../../dist'), 'offline.html')).href;
+      p.on('request', (r) => { if (r.url() !== file && !/^(data|blob):/.test(r.url()) && !r.url().startsWith('https://')) others.push(r.url()); });
+      await p.setOfflineMode(true);
+      await p.goto(file, { waitUntil: 'load' });
+      await p.click('a.gamecard[href="#/game/drum"]');
+      await p.waitForSelector('.song-own input[type=file]', { timeout: 10000 });
+      await pickFile(p, path);
+      await p.waitForFunction(() => document.querySelector('.song-title')?.textContent === '手もとの曲', { timeout: 60000 });
+      await p.click('.actions.sticky .btn.primary');
+      await p.waitForFunction(() => window.__drum?.tone === 'audio' && window.__drum.heard() > 3, { timeout: 20000 });
+      expect(Math.abs((await p.evaluate(() => window.__drum.chart.bpm)) - 120) < 0.2, '速さが合わない');
+      expect(!others.length && !errs.length, `${others} ${errs}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+});
+
+await scenario('太鼓ビート（音源）：曲集の 12 曲を書き出して聞き取ると、10 曲以上で拍が、8 曲以上で小節の頭が合う', async () => {
+  await openDrum(drumStore(), false);
+  const rows = [];
+  for (const id of TWELVE) {
+    const r = await page.evaluate(async (x) => {
+      const { pcm, ...truth } = await window.__renderSong(x, 75);
+      const raw = atob(pcm);
+      const bytes = new Uint8Array(44 + raw.length);
+      const v = new DataView(bytes.buffer);
+      const word = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+      word(0, 'RIFF'); v.setUint32(4, 36 + raw.length, true); word(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); word(36, 'data'); v.setUint32(40, raw.length, true);
+      for (let i = 0; i < raw.length; i++) bytes[44 + i] = raw.charCodeAt(i);
+      const from = performance.now();
+      const { grid } = await window.__listenFile(bytes.buffer);
+      return { truth, grid, ms: performance.now() - from };
+    }, id);
+    rows.push(judge(r.truth, r.grid));
+    console.log(`    ${rowText(rows.at(-1))}（${Math.round(r.ms)} ミリ秒）`);
+  }
+  const good = rows.filter((r) => r.beatOk);
+  const heads = rows.filter((r) => r.barOk).length;
+  const mids = good.map((r) => r.mid).sort((a, b) => a - b);
+  console.log(`    拍が合った ${good.length} / 12、小節の頭が合った ${heads} / 12、ずれの中央値の中央値 ${mids[mids.length >> 1].toFixed(1)} ミリ秒`);
+  expect(good.length >= 10 && heads >= 8, `拍 ${good.length}、小節の頭 ${heads}`);
+  expect(good.every((r) => r.error < 0.1) && mids[mids.length >> 1] < 15, '速さか拍のずれが、目標より大きい');
+}, 600);
 
 await scenario('腕前：ホームに課題が 3 つ出て、終えると達成になり、レベル・カレンダー・バッジに出る', async () => {
   await open('#/', base({ stats: { read: { 'tenor:30:0': { n: 150, ok: 140, ms: 0, msN: 0, conf: {} } } } }));
