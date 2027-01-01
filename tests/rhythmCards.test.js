@@ -216,7 +216,7 @@ function play(card, bpm, { taps, kind = 'tap', listen = () => false, bars = 3, a
     while (queue.length && queue[0] <= t) presses.push(loop.press(queue.shift()));
     done.push(...loop.sweep(t).done);
   }
-  return { done: done.map((d) => d.ok), late: done.map((d) => d.late), kinds: loop.bars.map((b) => b.kind), cues, presses, loop, tempo };
+  return { done: done.map((d) => d.ok), stopped: done.map((d) => d.stopped), late: done.map((d) => d.late), kinds: loop.bars.map((b) => b.kind), cues, presses, loop, tempo };
 }
 /** 小節 bar の、型どおりの拍 */
 const beatsOf = (card, bar) => Array.from({ length: card.bar / card.beats }, (_, rep) => card.onsets.map((o) => bar * card.bar + rep * card.beats + o.beat)).flat();
@@ -287,6 +287,18 @@ test('1 音抜いた回は外れになる（どの音でも）。4 回のうち 
       assert.deepEqual(without(i), [tooMany(card) === 2, true], `${name} ${i + 1} つめ`);
       if (tooMany(card) === 2) assert.deepEqual(without(i, (i + len) % all.length), [false, true], `${name} ${i + 1} つめを 2 回`);
     });
+  });
+});
+
+test('はじめの 1 回（か 2 回）だけ正しく叩いてやめた小節が分かる。まちがえたとき・1 つも叩かないとき・全部叩いたときは違う', () => {
+  each((card, bpm, name) => {
+    const turns = card.bar / card.beats;
+    const len = card.onsets.length;
+    const all = beatsOf(card, 1);
+    const first = (beats) => play(card, bpm, { bars: 2, taps: (tempo) => beats.map(tempo.time) }).stopped[0];
+    for (let n = 0; n <= turns; n++) assert.equal(first(all.slice(0, n * len)), n >= 1 && n <= 2 && n < turns, `${name} ${n} 回`);
+    if (turns > 1) assert.equal(first(all.slice(len, 2 * len)), false, `${name} 2 回めだけ`);
+    if (len > 1) assert.equal(first(all.slice(0, len - 1)), false, `${name} 1 回めの途中まで`);
   });
 });
 

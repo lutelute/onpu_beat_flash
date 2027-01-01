@@ -48,6 +48,9 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
   let deck = null;
   const decks = new Map(); // 組ごとの進み具合（切り替えて戻っても、できた印が残る）
   let card = null; // いまのカード（cardOf）
+  let turns = 1; // 1 小節にくり返す回数
+  let dots = []; // くり返しの丸
+  let short = false; // 前の自分の番を、はじめだけ叩いてやめたか
   let view = null; // いまの譜面（renderRhythm）
   let live = null; // 動いているもの { kind, loop, tempo, cues, marks, shown }
   let waiting = 0; // 次のカードへ移るまでのタイマー
@@ -136,7 +139,10 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     fails = 0;
     name.textContent = card.label;
     view = scoreOf(score, card);
-    reps.replaceChildren(...Array.from({ length: card.bar / card.beats }, () => h('i')));
+    turns = card.bar / card.beats;
+    short = false;
+    dots = turns > 1 ? Array.from({ length: turns }, (_, i) => h('i', { dataset: { n: i + 1 } })) : []; // 1 回だけのカードでは出さない（数えの数字の場所は残す）
+    reps.replaceChildren(...(turns > 1 ? [h('span', {}, 'くり返し')] : []), ...dots);
     strip.children[i].scrollIntoView({ block: 'nearest', inline: 'center' });
     draw();
   }
@@ -155,6 +161,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
   function noteText() {
     if (late) return `全体に約 ${late} ミリ秒遅れています。イヤホンなら「タイミングの調整」で直せます`;
     if (waiting) return 'クリア！';
+    if (short) return `続けて ${turns} 回叩きます`; // 大きな文字はすぐ消えるので、次の番が終わるまでここにも出す
     if (deck.current.done) return 'クリア！ 続けても、次へ進んでもよい';
     return `合わせて${NEED}回できたらクリア`;
   }
@@ -169,6 +176,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     });
     const text = noteText();
     if (note.textContent !== text) note.textContent = text;
+    row.classList.toggle('late', late > 0);
     stars.setAttribute('aria-label', `${NEED}回のうち${Math.min(NEED, current.clean)}回できた`);
     [...stars.children].forEach((s, i) => s.classList.toggle('on', i < current.clean));
     nextBtn.disabled = cards.length < 2 && !current.done; // 1 枚だけでも、クリアしたら結果へ進める
@@ -181,13 +189,13 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     if (!live) idle();
   }
   function idle() {
-    status.textContent = '「聴く」で確かめて、「叩く」で練習';
-    status.className = 'tap-status';
+    status.replaceChildren(h('span', {}, '「聴く」で確かめて、'), h('span', {}, `「叩く」で${turns > 1 ? ` ${turns} 回続けて` : ''}練習`)); // 狭い画面では、この切れ目で折り返す
+    status.className = 'tap-status idle';
     stage.classList.remove('you');
     count.className = 'overlay';
     if (view) view.playhead.style.opacity = 0;
     for (const n of view?.notes ?? []) n.el.style.color = '';
-    for (const d of reps.children) d.className = '';
+    for (const d of dots) d.className = '';
   }
 
   // ---------------- 聴く・叩く ----------------
@@ -236,7 +244,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     const { index, bar, inBar, rep, pos } = me.loop.at(now);
     const what = bar?.kind ?? (me.kind === 'tap' ? 'count' : 'demo');
     const text = what === 'count' ? '数えて…'
-      : what === 'you' ? 'あなたの番'
+      : what === 'you' ? `あなたの番${turns > 1 ? `（${rep + 1} / ${turns} 回め）` : ''}`
         : me.kind === 'listen' ? 'お手本（合わせて叩いてもよい）'
           : inBar >= card.bar - 1 ? '次、あなたの番' : 'お手本';
     if (status.textContent !== text) status.textContent = text;
@@ -256,7 +264,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
       me.shown = shown;
       view.notes.forEach((n, i) => { n.el.style.color = me.marks.get(`${shown}:${i}`) ?? ''; });
     }
-    [...reps.children].forEach((d, i) => {
+    dots.forEach((d, i) => {
       const r = bar.reps[i];
       d.className = `${i === rep ? 'now' : ''}${what !== 'you' ? '' : r.bad ? ' ng' : r.left ? '' : ' ok'}`;
     });
@@ -275,17 +283,19 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     showPop(GRADE_LABEL[grade] + timing, GRADE_COLOR[grade]);
   }
   /** 自分の番が 1 回終わった。次のカードへ移るために止めたら true */
-  function barDone({ ok, late: by }) {
+  function barDone({ ok, late: by, stopped }) {
+    short = stopped;
     const cleared = deck.answer(ok);
     if (by && outputDelay() < BIG_DELAY) late = by;
     else if (ok) late = 0; // 読めるように、遅れずにできるまで出しておく
     tempos = [Math.min(bpm, tempos?.[0] ?? bpm), Math.max(bpm, tempos?.[1] ?? bpm)];
-    fails = ok ? 0 : fails + 1;
+    fails = ok || stopped ? 0 : fails + 1; // 回数の思いちがいには、テンポを下げるようすすめない
     const move = auto && ok && (cleared || deck.enough);
     if (cleared || move) {
       if (globalSettings().sound) sfx('ok');
       showPop('クリア！', COLOR.ok);
     } else if (ok) showPop(deck.current.done ? 'できた！' : `できた！ あと${NEED - deck.current.clean}回`, COLOR.ok);
+    else if (stopped) showPop(`続けて ${turns} 回叩きます`, COLOR.warn);
     else showPop(fails >= SLOW_AFTER && bpm > BPM.min ? 'テンポを下げてみましょう' : 'もう一度', COLOR.warn);
     if (move) {
       stop();

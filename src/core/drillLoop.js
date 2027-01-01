@@ -46,7 +46,7 @@ const median = (xs) => middle(xs).reduce((a, b) => a + b) / 2;
  */
 export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0, base = 0 }) {
   let measured = false; // この流れの中で、lag を測れたか
-  // { kind: 'count' | 'demo' | 'you', reps: [{ left: まだの音の数, bad: Miss か空振りがあったか }], eng: その小節の判定（自分の番だけ）,
+  // { kind: 'count' | 'demo' | 'you', reps: [{ left: まだの音の数, bad: Miss か空振りがあったか, taps: 叩いた数 }], eng: その小節の判定（自分の番だけ）,
   //   taps: [叩いた時刻（lag を引く前）], heard: [同じ。全体の遅れに気づくためだけに、小節の終わりからはみ出した音もこの小節に入れる], closed }
   // 判定は小節ごとに分ける（1 音多く叩いた回の終わりの音が、次の回の 1 つめに数えられないように）
   const bars = [];
@@ -82,6 +82,16 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0,
     one.left--;
     if (r.grade === 'miss') one.bad = true;
     return r;
+  };
+  /** 叩いて判定が出た */
+  const tapped = (r) => {
+    bars[r.note.item.bar].reps[r.note.item.rep].taps++;
+    return judged(r);
+  };
+  /** 1 回め（4 回のカードは 2 回めまででも）を正しく叩いて、残りを 1 つも叩かなかったか（1 回だけ叩くものと思っている） */
+  const stopped = ({ reps }) => {
+    const n = reps.findIndex((r) => !r.taps);
+    return n >= 1 && n <= 2 && reps.every((r, i) => (i < n ? !r.bad : !r.taps));
   };
   /** 叩いた時刻 − 音の時刻 */
   const offBy = (bar, tap, k) => tap - tempo.time(bar.eng.notes[k].beat);
@@ -156,7 +166,7 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0,
         const i = bars.length;
         const what = nextKind();
         const eng = what === 'you' ? makeRhythmEngine({ windows: WINDOWS }) : null;
-        bars.push({ kind: what, closed: false, eng, taps: [], heard: [], reps: Array.from({ length: turns }, () => ({ left: what === 'you' ? card.onsets.length : 0, bad: false })) });
+        bars.push({ kind: what, closed: false, eng, taps: [], heard: [], reps: Array.from({ length: turns }, () => ({ left: what === 'you' ? card.onsets.length : 0, bad: false, taps: 0 })) });
         for (let b = 0; b < BAR; b++) cues.push({ b: i * BAR + b, type: 'click', accent: strong(b) });
         if (what === 'count') continue;
         for (let rep = 0; rep < turns; rep++) {
@@ -183,14 +193,14 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0,
       const soon = early(i + 1, t);
       if (soon && next?.kind === 'you' && !next.eng.notes[0].judged) {
         (lastOne(bar, raw) ? bar : next).taps.push(raw);
-        return judged(next.eng.press('tap', t));
+        return tapped(next.eng.press('tap', t));
       }
       // 小節の変わりめのすぐあとは、前の番の終わりの音の遅めかもしれない
       const mine = distance(before, t) < distance(bar, t) ? before : bar;
       const r = mine?.eng?.press('tap', t);
       if (r) {
         mine.taps.push(raw);
-        return judged(r);
+        return tapped(r);
       }
       if (bar?.kind !== 'you') return null;
       if (soon && next?.kind === 'demo') { // 次のお手本に合わせて、少し早めに叩いた
@@ -198,10 +208,12 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0,
         return null;
       }
       bar.taps.push(raw);
-      bar.reps[Math.floor((tempo.beat(t) % BAR) / card.beats)].bad = true;
+      const rep = bar.reps[Math.floor((tempo.beat(t) % BAR) / card.beats)];
+      rep.bad = true;
+      rep.taps++;
       return { extra: true };
     },
-    /** 通り過ぎた音を Miss にし、終わった自分の番をまとめる → { missed: [判定…], done: [{ ok, late: 全体に遅れている分（ミリ秒。無ければ 0） }…] } */
+    /** 通り過ぎた音を Miss にし、終わった自分の番をまとめる → { missed: [判定…], done: [{ ok, late: 全体に遅れている分（ミリ秒。無ければ 0）, stopped: はじめだけ叩いてやめたか }…] } */
     sweep(raw) {
       const t = raw - lag; // ここで lag を測り直しても、この回の残りは前の lag のまま
       const missed = [];
@@ -212,7 +224,7 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0,
         if (tempo.beat(t) < (i + 1) * BAR || bar.reps.some((r) => r.left)) return;
         bar.closed = true;
         measure(bar);
-        done.push({ ok: bar.reps.filter((r) => !r.bad).length >= enough, late: allLate() });
+        done.push({ ok: bar.reps.filter((r) => !r.bad).length >= enough, late: allLate(), stopped: stopped(bar) });
       });
       return { missed, done };
     },
