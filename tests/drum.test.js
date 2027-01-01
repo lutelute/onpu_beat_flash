@@ -74,7 +74,10 @@ test('太鼓の譜面：読み込んだ曲は、くり返さない。途中で�
   assert.equal(c.perBar, 3);
   assert.equal(c.bars.length, 8);
   assert.ok(near(c.beats[12], 6) && near(c.beats[14], 8));
-  assert.ok(c.notes.length >= 20, '拍から少しずれた音も入る');
+  // やさしいは、盛り上がらない区切りの弱い拍を休む。拍の頭の音は、ふつうなら全部入る
+  const got = new Set(drumChart(song, { level: 'normal' }).notes.map((n) => n.b.toFixed(3)));
+  assert.ok(song.parts[0].notes.every(([b]) => got.has(b.toFixed(3))), '拍から少しずれた音も入る');
+  assert.ok(c.notes.some((n) => n.b % 1 > 0.005), 'やさしいにも、少しずれた音が入る');
   assert.equal(checkSong({ ...song, bar: undefined }).bar, 4, '前に読み込んだ曲');
   assert.equal(checkSong(JSON.parse(JSON.stringify(song))).bar, 3);
 });
