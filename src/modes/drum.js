@@ -14,7 +14,8 @@ import { CLEARED, FULL_COMBO, addOffset, bestKey, cardTempo, countIn, cueQueue, 
 import { missedCells } from '../core/review.js';
 import { makeTempo } from '../core/tempoMap.js';
 import { cardOf } from '../generators/rhythmPattern.js';
-import { VIEW_ART } from '../art/drumViews.js';
+import { HOW_ART, VIEW_ART } from '../art/drumViews.js';
+import { crowdPicture } from '../art/drumCrowd.js';
 import { makeDrumLane } from '../render/drumLane.js';
 import { makeDrumScore } from '../render/drumScore.js';
 import { drumPad } from '../ui/drumPad.js';
@@ -148,7 +149,9 @@ export async function mountDrum(root, { game, gen, life, query }) {
       onStart: run,
     });
     drawCard();
-    root.querySelector('.lead').after(card);
+    root.querySelector('.lead').after(
+      h('div', { class: 'drum-how' }, h('span', { html: HOW_ART }), h('p', {}, '太鼓のまん中を叩くと「ドン」、ふちを叩くと「カッ」。')),
+      card);
     if (picking) pick();
   }
 
@@ -201,7 +204,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
     const look = () => {
       V?.end();
       V = L.child();
-      lane = ms.view === 'score' ? makeDrumScore({ L: V, chart }) : makeDrumLane({ L: V, barSec });
+      lane = ms.view === 'score' ? makeDrumScore({ L: V, chart }) : makeDrumLane({ L: V, barSec, phrases: chart.phrases });
       lane.load(waiting());
     };
     look();
@@ -344,7 +347,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
     } : null;
     const levelText = changed ? '途中で変更' : `${DRUM_LEVELS[level].label} ${starText(stars(tune, level, partOf(ms)))}`;
     resultScreen({
-      root, L, pass: completed && (cleared || full),
+      root, L, pass: completed && (cleared || full), art: crowdPicture,
       title: headline({ completed, misses: tally.miss, judged: score.judged, cleared, gauge: score.gauge }),
       sub: [tune.title, levelText, !changed && rate !== 1 ? `${rate}倍` : ''].filter(Boolean).join('・'),
       badge: isNew ? '自己ベスト更新' : null,

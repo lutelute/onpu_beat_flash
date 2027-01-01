@@ -34,13 +34,14 @@ const svgEl = (tag, attrs, text) => {
  */
 export function makeDrumScore({ L, chart }) {
   const cv = h('canvas', { class: 'ds-hud' });
+  const lamps = h('canvas', { class: 'dl-lamps' });
   const line = h('i', { class: 'ds-line' });
   const counter = h('b', { class: 'ds-count' });
   const box = h('div', { class: 'ds-rows' });
-  const el = h('div', { class: 'drum-score', role: 'img', 'aria-label': '太鼓の楽譜。黒い玉はドン、ばつの玉はカッ' }, cv, box);
+  const el = h('div', { class: 'drum-score', role: 'img', 'aria-label': '太鼓の楽譜。黒い玉はドン、ばつの玉はカッ' }, lamps, cv, box);
   const ctx = cv.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const hud = makeHud({ ctx, still });
+  const hud = makeHud({ ctx, lamps, still });
   let col = null;
   let colAt = -Infinity;
   let size = null; // { w, h }

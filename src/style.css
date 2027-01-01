@@ -46,6 +46,7 @@
   --t-interval: #2357ae; --t-chord: #216837; --t-tuner: #085e79; --t-sing: #566108; --t-drum: #7d2f9c; --t-neutral: #4a5361;
   /* 太鼓ビートの音：ドン（塗った丸）・カッ（輪）・流れる帯 */
   --don: #e2711d; --don-edge: #8a3d07; --ka: #2a55b5; --ka-in: #f3f7ff; --drum-band: rgb(60 80 120 / 0.09);
+  --fest-top: #ffe2c6; --fest-low: #e6def5; --fest-shade: rgb(96 62 130 / 0.15); --maku-a: #cbb6ec; --maku-b: #a8c8ec; --lantern-cap: #5a4130;
   /* ビートパッド */
   --d-kick: #155d7e; --d-snare: #ae355b; --d-hat: #166750; --d-open: #73509b;
   /* なぞって採点の帯 */
@@ -62,6 +63,7 @@
     --t-flash: #f0b44b; --t-quick: #4fc7b8; --t-rhythm: #f5937c; --t-battle: #f27a9b; --t-tap: #ef8ec0; --t-pitch: #b9a6f5;
     --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-drum: #dd98f6; --t-neutral: #b3bac6;
     --don: #ff9a3d; --don-edge: #ffe2c2; --ka: #86b1ff; --ka-in: #18202f; --drum-band: rgb(255 255 255 / 0.06);
+    --fest-top: #171b38; --fest-low: #2b2347; --fest-shade: rgb(4 4 18 / 0.42); --maku-a: rgb(160 100 225 / 0.24); --maku-b: rgb(80 120 215 / 0.24); --lantern-cap: #b08a62;
     --d-kick: #6fc0e4; --d-snare: #f58fae; --d-hat: #5fceab; --d-open: #c3a4ec;
     --lane-bar: rgb(195 212 90 / 0.24); --lane-bar-past: rgb(195 212 90 / 0.12); --lane-row: rgb(255 255 255 / 0.035);
     color-scheme: dark;
@@ -76,6 +78,7 @@
   --t-flash: #f0b44b; --t-quick: #4fc7b8; --t-rhythm: #f5937c; --t-battle: #f27a9b; --t-tap: #ef8ec0; --t-pitch: #b9a6f5;
   --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-drum: #dd98f6; --t-neutral: #b3bac6;
   --don: #ff9a3d; --don-edge: #ffe2c2; --ka: #86b1ff; --ka-in: #18202f; --drum-band: rgb(255 255 255 / 0.06);
+  --fest-top: #171b38; --fest-low: #2b2347; --fest-shade: rgb(4 4 18 / 0.42); --maku-a: rgb(160 100 225 / 0.24); --maku-b: rgb(80 120 215 / 0.24); --lantern-cap: #b08a62;
   --d-kick: #6fc0e4; --d-snare: #f58fae; --d-hat: #5fceab; --d-open: #c3a4ec;
   --lane-bar: rgb(195 212 90 / 0.24); --lane-bar-past: rgb(195 212 90 / 0.12); --lane-row: rgb(255 255 255 / 0.035);
   color-scheme: dark;
@@ -1406,14 +1409,14 @@ body[data-phase='run'] main.midi-play > .pad .key { min-height: 52px; }
 /* ---------- 太鼓ビート ---------- */
 /* 演奏中：上の帯 → レーン → 太鼓。どの大きさでも、送らずに全部見える */
 body[data-phase='run'] main:has(> .stage-wrap.drum-stage):has(> .drum-pad.drum-pad) { display: flex; flex-direction: column; gap: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
-body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; min-height: 0; max-height: 460px; margin: 0; border-radius: 22px; overflow: hidden; background: var(--paper); box-shadow: -1px -1px 2px var(--lo), 1px 1px 2px var(--hi); }
+body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; min-height: 0; max-height: 620px; margin: 0; border-radius: 22px; overflow: hidden; background: var(--paper); box-shadow: -1px -1px 2px var(--lo), 1px 1px 2px var(--hi); }
 .drum-stage::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: var(--in-s); }
-.drum-lane { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.drum-lane, .dl-back, .dl-main { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dl-lamps { position: absolute; left: 0; top: 0; width: 100%; display: block; }
 .runbar .progress.drum-title { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 楽譜：上にゲージと字（canvas）、その下に段。弾いている段だけ、うすく色を敷く */
 .drum-score { position: absolute; inset: 0; color: var(--ink); }
 .ds-hud { position: absolute; inset: 0; width: 100%; height: 100%; }
-body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage:has(> .drum-score) { max-height: 620px; }
 .ds-rows { position: absolute; left: 0; right: 0; display: grid; grid-auto-rows: minmax(0, 1fr); }
 .ds-slot { position: relative; border-radius: 14px; margin: 0 4px; }
 .ds-slot.now { background: var(--drum-band); }
@@ -1473,6 +1476,9 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage:has(> .drum-scor
 .song-stars { color: var(--t-drum); }
 .songpick-open { display: inline-flex; align-items: center; gap: 8px; color: var(--t-drum); font-weight: 700; } .songpick-open svg { width: 22px; height: 22px; display: block; }
 .song-own { flex: 1 0 100%; margin-top: -2px; }
+/* 遊び方の小さな絵（いつも出す）と、結果のお客さん */
+.drum-how { display: flex; align-items: center; gap: 14px; margin: -6px 4px 18px; } .drum-how svg { flex: none; width: 176px; height: auto; display: block; } .drum-how p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--sub); } .drum-how text { font-weight: 800; }
+.crowd-pic { display: block; width: 300px; max-width: 100%; aspect-ratio: 300 / 74; height: auto; margin: 0 auto; }
 .midi-tip { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
 /* ファイルを画面の上まで持ってきたとき */
 body.dropping::after { content: 'ここに落とすと、曲を読み込みます'; position: fixed; inset: 10px; z-index: 40; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); font-size: 20px; font-weight: 800; pointer-events: none; }

@@ -261,6 +261,7 @@ export function confetti() {
 /**
  * 結果の画面（3 つの遊び方で共通の形）
  * @param o.pass      合格・全問正解などの「よくできた」とき（メダルと紙吹雪）
+ * @param o.art       (画面の寿命) → 要素。メダルの代わりに、見出しの上に出す絵
  * @param o.title     見出し
  * @param o.sub       見出しの下のひとこと
  * @param o.badge     見出しの横の札（自己ベスト更新など）
@@ -289,7 +290,7 @@ export function resultScreen(options) {
   root.replaceChildren(...[
     h('section', { class: `card result${pass ? ' pass' : ''}` },
       h('div', { class: 'result-hero' },
-        pass ? h('div', { html: medalSVG() }) : null,
+        pass ? options.art?.(L) ?? h('div', { html: medalSVG() }) : null,
         h('h2', {}, title, badge ? h('span', { class: 'badge' }, badge) : null),
         sub ? h('p', {}, sub) : null),
       tl ? tiles(tl) : null,

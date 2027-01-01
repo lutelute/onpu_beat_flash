@@ -99,6 +99,9 @@ const SHOTS = [
   ['score-land', 'score', 844, 390, 'light', 'expert', 'turk-mozart', [2, 8, 16]],
   ['score-ipad', 'score', 1180, 750, 'light', 'normal', 'donau', [2, 8, 16]],
   ['score-pc', 'score', 1440, 820, 'dark', 'hard', 'chairo', [2, 8, 16]],
+  ['lane-phone', 'lane', 390, 760, 'light', 'hard', 'korobeiniki', [2, 9, 20, 40]],
+  ['lane-land', 'lane', 844, 390, 'light', 'hard', 'korobeiniki', [9, 40]],
+  ['lane-tall', 'lane', 820, 1106, 'light', 'normal', 'korobeiniki', [9, 45]],
   ['score-tall', 'score', 820, 1106, 'light', 'expert', 'turk-mozart', [2, 10]],
 ];
 for (const [name, view, width, height, theme, level, song, times] of SHOTS) {

@@ -1,8 +1,10 @@
-// 太鼓ビートのレーン（canvas 1 枚）。左の丸に向かって、音が右から流れてくる
+// 太鼓ビートのレーン（canvas）。左の丸に向かって、音が右から流れてくる
 //   ドン = 塗った丸、カッ = 太い輪、連打 = 丸い端の帯。色だけでなく形でも見分けられるように
 // 描く部分は 1 つずつ関数に分けてある（見た目を変えるときは、その関数だけを直す）。寸法は core/drumFlow.js
+import { h } from '../ui/dom.js';
 import { BIG, flowSpeed, gapsOf, laneLayout } from '../core/drumFlow.js';
 import { colorsOf, fitCanvas, makeHud } from './drumHud.js';
+import { makeStage } from './drumStage.js';
 
 const TAU = Math.PI * 2;
 const RING = 0.32; // 輪の広がる秒
@@ -11,13 +13,19 @@ const RING = 0.32; // 輪の広がる秒
  * 流す音（game の item）には、口で言うリズム word を付けておく（core/drumFlow.js の withWords）
  * @param o.L       場面の寿命
  * @param o.barSec  1 小節の秒（曲のもとの速さ）
+ * @param o.phrases 区切りと盛り上がり（drumChart の phrases）
  */
-export function makeDrumLane({ L, barSec }) {
-  const cv = h2canvas();
+export function makeDrumLane({ L, barSec, phrases = [] }) {
+  // 奥から：動かない背景 → 提灯（変わったときだけ）→ 流れる音とお客さん（毎コマ）
+  const back = h('canvas', { class: 'dl-back' });
+  const lamps = h('canvas', { class: 'dl-lamps' });
+  const cv = h('canvas', { class: 'dl-main' });
+  const el = h('div', { class: 'drum-lane', role: 'img', 'aria-label': '右から流れてくる音。塗った丸はドン、輪はカッ' }, back, lamps, cv);
   const ctx = cv.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const hud = makeHud({ ctx, still });
+  const hud = makeHud({ ctx, lamps, still });
   const { text, pill } = hud.pen;
+  const stage = makeStage({ ctx, back, still });
   let lay = null;
   let top = null; // ゲージと字の置き場（drumHud.js の at）
   let col = null;
@@ -33,6 +41,7 @@ export function makeDrumLane({ L, barSec }) {
     lay = laneLayout(size.w, size.h, gaps);
     top = { gauge: lay.gauge, y: lay.y - lay.band / 2 - lay.line * 0.42, line: lay.line, popX: lay.hitX, comboX: Math.max(size.w * 0.5, lay.hitX + 105), right: size.w - 14 };
     pps = goal = flowSpeed(lay, barSec, gaps);
+    colAt = -Infinity; // 背景も、次のコマで描き直す
   };
   const watch = new ResizeObserver(resize);
   watch.observe(cv);
@@ -45,10 +54,14 @@ export function makeDrumLane({ L, barSec }) {
   }
 
   // ---------------- 部分ごとの絵 ----------------
-  function drawBand(xOf, bars, beats, now) {
+  function drawBand(xOf, bars, beats, now, t) {
     const { w, y, band, hitX, r } = lay;
+    // 帯の下は背景を透かさず、音が見分けやすい地の色に
+    ctx.fillStyle = col.paper;
+    ctx.fillRect(0, y - band / 2, w, band);
     ctx.fillStyle = col.band;
     ctx.fillRect(0, y - band / 2, w, band);
+    stage.drawBand(t, now, phrases, lay, col);
     const rule = (s, color, width) => {
       const x = xOf(s);
       if (x < -2 || x > w + 2) return;
@@ -144,6 +157,12 @@ export function makeDrumLane({ L, barSec }) {
         ctx.lineWidth = 5 * (1 - k) + 1;
         ctx.strokeStyle = e.kind === 'don' ? col.don : col.ka;
         ctx.stroke();
+        if (!e.big) continue; // 大きい音は、輪を 2 重に
+        ctx.beginPath();
+        ctx.arc(hitX, y, r * BIG * (1 + 0.28 * k), 0, TAU);
+        ctx.lineWidth = 3 * (1 - k) + 0.5;
+        ctx.strokeStyle = col.gold;
+        ctx.stroke();
       }
       ctx.globalAlpha = 1;
     }
@@ -162,6 +181,7 @@ export function makeDrumLane({ L, barSec }) {
     if (t - colAt > 1) {
       col = colorsOf(cv);
       colAt = t;
+      stage.fit(lay, lay, col);
     }
     pps = Math.abs(goal - pps) < 0.5 ? goal : pps + (goal - pps) * 0.04;
     const { w, hitX, r } = lay;
@@ -169,8 +189,10 @@ export function makeDrumLane({ L, barSec }) {
     const reach = r * BIG + 4;
     ctx.clearRect(0, 0, w, lay.h);
     const score = game.score();
-    hud.drawGauge(top, col, score);
-    drawBand(xOf, bars, beats, now);
+    stage.drawPapers(t, lay);
+    stage.drawCrowd(t, now, beats, bars, score.gauge, score.cleared);
+    hud.drawGauge(top, col, score, t);
+    drawBand(xOf, bars, beats, now, t);
     // 見えている音を集めて、遠いほうから描く（手前の音ほど上）
     const seen = [];
     for (const n of game.singles) {
@@ -192,7 +214,10 @@ export function makeDrumLane({ L, barSec }) {
       let right = Infinity;
       for (const { x, x2, n, roll } of seen) {
         // 連打の字は、帯が通り過ぎるまで左の端にとどまる
-        if (roll) { if (x2 > lay.word * 4) drawWord(roll.item.word, Math.max(x + lay.word * 1.5, lay.word * 3), right - x); }
+        if (roll) {
+          const at = Math.max(x + lay.word * 1.5, lay.word * 3);
+          if (x2 > lay.word * 4 && right - at > lay.word * 3.6) drawWord(roll.item.word, at, right - x);
+        }
         else if (!n.judged) drawWord(n.item.word, x, right - x);
         right = x;
       }
@@ -201,6 +226,7 @@ export function makeDrumLane({ L, barSec }) {
       if (roll?.hits) text(String(roll.hits), Math.min(x2, Math.max(x, hitX)), lay.y + 1, r * 1.25, '#fff', { edge: '#5a2a08' });
     }
     drawEffects(t);
+    stage.drawFlyers(t, lay, col, lay.gauge.x + (lay.gauge.w * Math.min(9, Math.floor(score.gauge / 10)) + lay.gauge.w / 2) / 10, lay.gauge.y + lay.gauge.h * 0.5);
     hud.drawPop(top, col, t);
     hud.drawScore(top, col, t, score);
     if (count) text(String(count), hitX, lay.y + 1, r * 1.7, col.ink); // 叩く場所の丸の中（まだ何も重ならない）
@@ -208,24 +234,17 @@ export function makeDrumLane({ L, barSec }) {
   }
 
   return {
-    el: cv,
+    el,
     draw,
     load,
     /** 判定を見せる。r = drumGame の press・sweep の戻り値 */
     judged(r) {
       hud.judged(r);
+      stage.judged(r);
       if (r.grade !== 'miss') rings.push({ at: performance.now() / 1000, kind: r.note.item.kind, big: r.note.item.big });
     },
     rolled: () => rings.push({ at: performance.now() / 1000, kind: 'don', big: false }),
     /** いま見えている右端まで、あと何秒か（曲のもとの速さで） */
     ahead: () => (lay ? (lay.w - lay.hitX + lay.r * BIG) / Math.min(pps, goal) : 3),
   };
-}
-
-function h2canvas() {
-  const cv = document.createElement('canvas');
-  cv.className = 'drum-lane';
-  cv.setAttribute('role', 'img');
-  cv.setAttribute('aria-label', '右から流れてくる音。塗った丸はドン、輪はカッ');
-  return cv;
 }
