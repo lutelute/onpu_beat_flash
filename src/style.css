@@ -46,6 +46,8 @@
   --t-interval: #2357ae; --t-chord: #216837; --t-tuner: #085e79; --t-sing: #566108; --t-drum: #7d2f9c; --t-neutral: #4a5361;
   /* 太鼓ビートの音：ドン（塗った丸）・カッ（輪）・流れる帯 */
   --don: #e2711d; --don-edge: #8a3d07; --ka: #2a55b5; --ka-in: #f3f7ff; --drum-band: rgb(60 80 120 / 0.09);
+  /* 太鼓の判定（字・音符・×）。--hit-shine は Perfect の輪とすじ */
+  --hit-perfect: #7a5c00; --hit-shine: #e8a200; --hit-great: #0b6e3c; --hit-good: #a83c06; --hit-wrong: #b01030; --hit-miss: #785658;
   --fest-top: #ffe2c6; --fest-low: #e6def5; --fest-shade: rgb(96 62 130 / 0.15); --maku-a: #cbb6ec; --maku-b: #a8c8ec; --lantern-cap: #5a4130;
   /* ビートパッド */
   --d-kick: #155d7e; --d-snare: #ae355b; --d-hat: #166750; --d-open: #73509b;
@@ -63,6 +65,7 @@
     --t-flash: #f0b44b; --t-quick: #4fc7b8; --t-rhythm: #f5937c; --t-battle: #f27a9b; --t-tap: #ef8ec0; --t-pitch: #b9a6f5;
     --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-drum: #dd98f6; --t-neutral: #b3bac6;
     --don: #ff9a3d; --don-edge: #ffe2c2; --ka: #86b1ff; --ka-in: #18202f; --drum-band: rgb(255 255 255 / 0.06);
+    --hit-perfect: #ffd34d; --hit-shine: #ffd34d; --hit-great: #52cf8f; --hit-good: #ff9a4a; --hit-wrong: #ff7078; --hit-miss: #c4a3a5;
     --fest-top: #171b38; --fest-low: #2b2347; --fest-shade: rgb(4 4 18 / 0.42); --maku-a: rgb(160 100 225 / 0.24); --maku-b: rgb(80 120 215 / 0.24); --lantern-cap: #b08a62;
     --d-kick: #6fc0e4; --d-snare: #f58fae; --d-hat: #5fceab; --d-open: #c3a4ec;
     --lane-bar: rgb(195 212 90 / 0.24); --lane-bar-past: rgb(195 212 90 / 0.12); --lane-row: rgb(255 255 255 / 0.035);
@@ -78,6 +81,7 @@
   --t-flash: #f0b44b; --t-quick: #4fc7b8; --t-rhythm: #f5937c; --t-battle: #f27a9b; --t-tap: #ef8ec0; --t-pitch: #b9a6f5;
   --t-interval: #8db4f5; --t-chord: #7fcf98; --t-tuner: #5cc3e0; --t-sing: #c3d45a; --t-drum: #dd98f6; --t-neutral: #b3bac6;
   --don: #ff9a3d; --don-edge: #ffe2c2; --ka: #86b1ff; --ka-in: #18202f; --drum-band: rgb(255 255 255 / 0.06);
+    --hit-perfect: #ffd34d; --hit-shine: #ffd34d; --hit-great: #52cf8f; --hit-good: #ff9a4a; --hit-wrong: #ff7078; --hit-miss: #c4a3a5;
   --fest-top: #171b38; --fest-low: #2b2347; --fest-shade: rgb(4 4 18 / 0.42); --maku-a: rgb(160 100 225 / 0.24); --maku-b: rgb(80 120 215 / 0.24); --lantern-cap: #b08a62;
   --d-kick: #6fc0e4; --d-snare: #f58fae; --d-hat: #5fceab; --d-open: #c3a4ec;
   --lane-bar: rgb(195 212 90 / 0.24); --lane-bar-past: rgb(195 212 90 / 0.12); --lane-row: rgb(255 255 255 / 0.035);

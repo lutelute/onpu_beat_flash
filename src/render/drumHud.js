@@ -1,11 +1,14 @@
 // 太鼓ビートの、ゲージ・判定の字・コンボ・点・曲の進み（流れる丸 drumLane.js と楽譜 drumScore.js の両方で使う）
 import { makeLantern } from '../art/lantern.js';
+import { HITS } from '../core/drumHit.js';
 import { LANTERNS, comboMark, lanternFill } from '../core/drumStage.js';
 
-const POP = 0.55; // 判定の字の出ている秒
+const POP = 0.6; // 判定の字の出ている秒
+const TIMING = 0.7; // 「早め・遅め」の字の、判定の字に対する大きさ
 const MARK_SEC = 0.9; // 節目のコンボのひとこと
 const FONT = 'system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif';
-const LABEL = { perfect: 'Perfect', great: 'Great', good: 'Good', miss: 'Miss' };
+/** 判定の字の右の端。ここから右は、コンボの数字（3 けた）のもの */
+export const popEdge = (at) => at.comboX - 54;
 
 export function colorsOf(el) {
   const cs = getComputedStyle(el);
@@ -14,6 +17,7 @@ export function colorsOf(el) {
     ink: v('--ink'), sub: v('--sub'), line: v('--line'), paper: v('--paper'), ok: v('--ok'), warn: v('--warn'), ng: v('--ng'), gold: v('--gold'),
     don: v('--don'), donEdge: v('--don-edge'), ka: v('--ka'), kaIn: v('--ka-in'), band: v('--drum-band'), pit: v('--surface-2'),
     skyTop: v('--fest-top'), skyLow: v('--fest-low'), shade: v('--fest-shade'), makuA: v('--maku-a'), makuB: v('--maku-b'), cap: v('--lantern-cap'),
+    hit: { perfect: v('--hit-perfect'), shine: v('--hit-shine'), great: v('--hit-great'), good: v('--hit-good'), wrong: v('--hit-wrong'), miss: v('--hit-miss') },
   };
 }
 
@@ -59,7 +63,7 @@ export function makePen(ctx) {
 /** 楽譜の上の、ゲージと字の置き場。低い画面では 1 段にまとめる。bottom = ここから下に楽譜 */
 export function hudPlace(w, h) {
   if (h < 250) return { gauge: { x: 14, y: 5, w: w * 0.4, h: 22 }, y: 17, line: 25, popX: w * 0.53, comboX: w * 0.72, right: w - 14, bottom: 32 };
-  return { gauge: { x: 12, y: 7, w: w - 24, h: 32 }, y: 58, line: 34, popX: 60, comboX: w * 0.52, right: w - 14, bottom: 77 };
+  return { gauge: { x: 12, y: 7, w: w - 24, h: 32 }, y: 63, line: 34, popX: 60, comboX: w * 0.52, right: w - 14, bottom: 79 }; // 字の行は、提灯の「クリア」の字より下
 }
 
 /**
@@ -68,7 +72,7 @@ export function hudPlace(w, h) {
  */
 export function makeHud({ ctx, lamps, still }) {
   const pen = makePen(ctx);
-  let pop = null; // いちばん新しい判定 { at, grade, timing }
+  let pop = null; // いちばん新しい判定 { at, look }（look は core/drumHit.js の hitLook）
   let bump = -1; // コンボの増えた時刻
   let mark = 0; // 節目のコンボ（50・100…）と、その時刻
   let markAt = -9;
@@ -136,11 +140,23 @@ export function makeHud({ ctx, lamps, still }) {
   function drawPop(at, col, t) {
     if (!pop || t - pop.at >= POP) return;
     const k = (t - pop.at) / POP;
-    const size = Math.min(24, at.line * 0.62);
-    const s = LABEL[pop.grade] + (pop.timing ? ` ${pop.timing}` : '');
-    const x = Math.max(at.popX, pen.width(s, size) / 2 + 10);
-    ctx.globalAlpha = Math.min(1, 3 * (1 - k));
-    pen.text(s, x, at.y - (still ? 0 : 4 * k), size, pop.grade === 'miss' ? col.ng : pop.grade === 'good' ? col.warn : col.ok);
+    const { type, label, timing } = pop.look;
+    let size = Math.min(36, at.line) * HITS[type].size;
+    const widthOf = () => pen.width(label, size) + (timing ? size * 0.2 + pen.width(timing, size * TIMING) : 0);
+    const edge = popEdge(at);
+    let w = widthOf();
+    if (w > edge - 8) { // コンボの数字に届かないように
+      size *= (edge - 8) / w;
+      w = widthOf();
+    }
+    // 出るときに、少し弾む
+    const s = still ? 1 : 1 + 0.2 * Math.exp(-9 * k) * Math.cos(k * 20);
+    const mid = Math.min(Math.max(at.popX, w / 2 + 8), edge - w / 2);
+    const x = mid - (w * s) / 2;
+    const color = col.hit[type];
+    ctx.globalAlpha = Math.min(1, 4 * (1 - k));
+    pen.text(label, x, at.y, size * s, color, { align: 'left', edge: col.paper });
+    if (timing) pen.text(timing, mid + (w * s) / 2, at.y + size * 0.1, size * s * TIMING, color, { align: 'right', edge: col.paper });
     ctx.globalAlpha = 1;
   }
   function drawScore(at, col, t, { points, streak }) {
@@ -155,7 +171,15 @@ export function makeHud({ ctx, lamps, still }) {
     if (since < 1 && streak >= mark) {
       const spring = still ? 0 : Math.exp(-6 * since) * Math.cos(since * 16);
       ctx.globalAlpha = Math.min(1, 6 * (1 - since));
-      pen.text(`${mark} コンボ！`, at.comboX + 12, at.y, Math.min(26, at.line * 0.72) * (1 + 0.3 * spring), col.don, { edge: col.paper });
+      // 狭い画面では、判定の字と点のあいだに収める
+      const s = `${mark} コンボ！`;
+      const full = Math.min(26, at.line * 0.72);
+      const from = popEdge(at) + 8;
+      const room = at.right - 90 - from;
+      const size = full * Math.min(1, room / (pen.width(s, full) * 1.1));
+      const half = pen.width(s, size) * 0.55;
+      const x = Math.min(Math.max(at.comboX + 12, from + half), from + room - half);
+      pen.text(s, x, at.y, size * (1 + 0.3 * spring), col.don, { edge: col.paper });
       ctx.globalAlpha = 1;
       return;
     }
@@ -173,10 +197,11 @@ export function makeHud({ ctx, lamps, still }) {
   }
   return {
     pen, drawGauge, drawPop, drawScore, drawProgress,
-    judged({ grade, dt }) {
-      const near = grade === 'great' || grade === 'good';
-      pop = { at: performance.now() / 1000, grade, timing: near ? (dt < 0 ? '早め' : '遅め') : '' };
-      if (grade !== 'miss') bump = pop.at;
+    judged(look) {
+      pop = { at: performance.now() / 1000, look };
+      if (look.type !== 'miss' && look.type !== 'wrong') bump = pop.at;
     },
+    /** いちばん新しい見せ方（自動テスト用） */
+    shown: () => pop?.look ?? null,
   };
 }

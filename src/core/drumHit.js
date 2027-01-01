@@ -13,19 +13,19 @@ export const HITS = {
 /**
  * 5 つのどれか。ちがう面は wrong、叩かなかった・面は合っているが大きくずれたのは miss
  * （core/drumRun.js の wrongSide は記録のためのもので、大きくずれた Miss も含む。ここでは分ける）
+ * @param note 判定の済んだ音（core/rhythmEngine.js の note）
  */
-export function hitType({ grade, note }) {
+export function hitType({ grade, given, item }) {
   if (grade !== 'miss') return grade;
-  return note.given != null && note.given !== note.item.kind ? 'wrong' : 'miss';
+  return given != null && given !== item.kind ? 'wrong' : 'miss';
 }
 
 /**
- * @param r 判定の結果 { grade, dt, note }（core/drumGame.js の press・sweep の戻り値）
+ * 判定の結果 { dt, note }（core/drumGame.js の press・sweep の戻り値）→ 見せ方
  * @returns {{ type, side: 'early' | 'late' | '', label, timing, text, tapped: 叩いた判定か, big }}
  */
-export function hitLook(r) {
-  const { dt, note } = r;
-  const type = hitType(r);
+export function hitLook({ dt, note }) {
+  const type = hitType(note);
   const tapped = note.given != null;
   const late = dt >= 0;
   const off = type === 'miss' && tapped; // 叩いたが、大きくずれた

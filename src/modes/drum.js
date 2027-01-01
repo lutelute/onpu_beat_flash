@@ -215,13 +215,14 @@ export async function mountDrum(root, { game, gen, life, query }) {
       if (sound) taikoAt(kind, audioNow(), { big: !!(r?.both || (r?.grade && r.grade !== 'miss' && r.note.item.big)) });
       if (r?.roll) lane.rolled();
       else if (r?.grade) judged(r);
+      else if (!r) lane.empty();
     };
     const pad = drumPad({ L, onHit: press });
     const judged = (r) => {
       const { cell } = r.note.item;
       const row = { cell, grade: r.grade, dt: r.dt, given: r.note.given };
       log.push(row);
-      lane.judged(r);
+      lane.judged(r, ms.rate);
       if (cell && !wrongSide(row)) recordAnswer(gen.space, cell, { ok: r.grade !== 'miss', ms: r.grade !== 'miss' ? Math.abs(r.dt) * 1000 + 1 : undefined });
     };
 
@@ -295,6 +296,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
         game: play,
         press: (kind) => { press(kind); pad.flash(kind); },
         now: judgeNow,
+        shown: () => lane.shown(), // いちばん新しい判定の見せ方（core/drumHit.js の hitLook）
         seen: () => songAt(clock() - lag) + lane.ahead(), // いま見えている終わり（曲の秒）
         rollNow: () => play.rolls.some((r) => judgeNow() >= time(r.item.s) && judgeNow() <= time(r.item.end)),
       };

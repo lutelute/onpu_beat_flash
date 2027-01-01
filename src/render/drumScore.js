@@ -5,6 +5,7 @@
 // 書き方（音価・休符・段の送り）の計算は core/drumNotation.js
 import { BarlineType, Formatter, StaveTie, Voice } from 'vexflow/bravura';
 import { h } from '../ui/dom.js';
+import { hitLook } from '../core/drumHit.js';
 import { barsPerRow, itemWidth, measureWidth, notate, rowSlots, valueOf } from '../core/drumNotation.js';
 import { BEAT } from '../generators/rhythmPattern.js';
 import { beamRuns, beatAt, fitSvg, lineNote, lineStave, noteEl, openSvg, tupletOf } from './percussion.js';
@@ -335,11 +336,14 @@ export function makeDrumScore({ L, chart }) {
     draw,
     load: () => { stale = true; },
     judged(r) {
-      hud.judged(r);
+      const look = hitLook(r);
+      hud.judged(look);
       graded.set(r.note.item, r.grade);
       paint(r.note.item, r.grade);
     },
     rolled: () => {},
+    empty: () => {},
+    shown: hud.shown,
     /** いま見えている最後の段の終わりまで、あと何秒か（曲のもとの速さで）。その小節線の音から、新しい譜面にする */
     ahead() {
       const last = Math.max(-1, ...slots.map((s) => s.row));
