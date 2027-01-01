@@ -65,8 +65,8 @@ const beatsOfSong = (song) => Math.ceil(Math.max(...song.parts.flatMap((p) => p.
  * @param o.level DRUM_LEVELS の id
  * @param o.part  主旋律のパート（番号。範囲の外なら song.main）
  * @returns {{
- *   notes: [{ i, b: 拍, s: 秒, kind: 'don' | 'ka', big, cell: 型の id | null, end?: 連打の終わりの秒 }],
- *   bars: [秒]（小節線）, beats: [秒]（拍）, perBar, rounds: くり返す回数, length: 秒, bpm,
+ *   notes: [{ i, b: 拍, s: 秒, kind: 'don' | 'ka', big, cell: 型の id | null, end?: 連打の終わりの秒, endB?: 同じく拍 }],
+ *   measures: [{ b: 小節の頭の拍, len: 拍の数 }]（楽譜に書くとき）, bars: [秒]（小節線）, beats: [秒]（拍）, perBar, rounds: くり返す回数, length: 秒, bpm,
  *   music: [{ midi: [高さ], s, d, main }]（伴奏に鳴らす曲。main は旋律）,
  *   feel: 曲の感じ, phrases: [{ b: 拍, s: 秒, heat: 0〜3 }]（区切りと盛り上がり）, stars: 星 1〜10
  * }}
@@ -433,7 +433,7 @@ function build(song, L, part) {
   Object.assign(last, { kind: 'don', big: true });
   delete last.end;
 
-  const notes = seq.map(({ b, s, kind, big, cell, end }, i) => ({ i, b, s, kind, big, cell, ...(end != null && { end: at(end) }) }));
+  const notes = seq.map(({ b, s, kind, big, cell, end }, i) => ({ i, b, s, kind, big, cell, ...(end != null && { end: at(end), endB: end }) }));
   const music = [];
   for (let round = 0; round < rounds; round++) {
     song.parts.forEach((p, k) => {
@@ -446,7 +446,7 @@ function build(song, L, part) {
   }
   music.sort((a, b) => a.s - b.s);
   return {
-    notes, bars: bars.map((x) => at(x.b)), beats: beats.map((x) => at(x.g)), perBar: lay.perBar, rounds,
+    notes, measures: bars.map(({ b, len }) => ({ b: Math.round(b), len: Math.round(len) })), bars: bars.map((x) => at(x.b)), beats: beats.map((x) => at(x.g)), perBar: lay.perBar, rounds,
     length: (rounds - 1) * lay.sec(stride) + lay.sec(lay.barAt.at(-1)), bpm: song.tempos[0]?.[1] ?? 120, music,
     feel, phrases: phrases.map(({ b, heat }) => ({ b, s: at(b), heat })),
   };

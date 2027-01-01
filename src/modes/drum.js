@@ -14,7 +14,9 @@ import { CLEARED, FULL_COMBO, addOffset, bestKey, cardTempo, countIn, cueQueue, 
 import { missedCells } from '../core/review.js';
 import { makeTempo } from '../core/tempoMap.js';
 import { cardOf } from '../generators/rhythmPattern.js';
+import { VIEW_ART } from '../art/drumViews.js';
 import { makeDrumLane } from '../render/drumLane.js';
+import { makeDrumScore } from '../render/drumScore.js';
 import { drumPad } from '../ui/drumPad.js';
 import { icon } from '../ui/icons.js';
 import { runTools } from '../ui/runTools.js';
@@ -31,7 +33,9 @@ const RATE_STEPS = RATES.map(({ id }) => ({ id, label: `${id.toFixed(1)}倍` }))
 const DELAY_STEP = 0.03; // 音の遅れは揺れるので、これより大きく変わったときだけ読み直す（秒）
 
 // 曲（song）は曲の札で選ぶので、項目には出さない。パートは読み込んだ曲だけ
+const VIEWS = [{ id: 'lane', label: '流れる丸', art: VIEW_ART.lane }, { id: 'score', label: '楽譜', art: VIEW_ART.score }];
 const FIELDS = () => [
+  { key: 'view', type: 'segmented', label: '見せ方', options: VIEWS },
   { key: 'rate', type: 'segmented', label: '速さ', options: RATES, note: '演奏中も変えられます' },
   { key: 'words', type: 'toggle', label: '口で言うリズム', note: '音の下に、ドン・カッを出します' },
   { key: 'music', type: 'toggle', label: '曲を鳴らす', note: 'オフにすると、拍の音だけになります' },
@@ -92,7 +96,8 @@ export async function mountDrum(root, { game, gen, life, query }) {
         key: 'part', type: 'select', label: '叩くパート',
         options: [{ id: 'auto', label: `おまかせ（${s.parts[s.main].name}）` }, ...s.parts.map((p, i) => ({ id: `p${i}`, label: `${p.name}（${p.notes.length}音）` }))],
       }] : [];
-      return [...part, ...FIELDS()];
+      const [view, ...more] = FIELDS();
+      return [view, ...part, ...more];
     };
     const drawCard = () => {
       const s = song();
@@ -118,7 +123,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
       },
     });
     setupScreen({
-      root, game, gen, modeFields: fields, L, modeTitle: '遊び方', genTitle: '譜面',
+      root, game, gen, modeFields: fields, L, modeFirst: true, modeTitle: '遊び方', genTitle: '譜面',
       get: () => ({ gs, ms }),
       set: (p) => {
         if (p.gs) saveGen(p.gs);
@@ -178,8 +183,18 @@ export async function mountDrum(root, { game, gen, life, query }) {
 
     const first = withWords(chart.notes);
     const play = makeDrumGame({ notes: first, time, level: gs.level });
-    const lane = makeDrumLane({ L, barSec: chart.perBar * (chart.beats.length > 1 ? chart.beats[1] - chart.beats[0] : 60 / chart.bpm) });
-    lane.load(first);
+    // 見せるもの（流れる丸か楽譜）。口は同じで、途中で替えられる（曲・判定・点は替わらない）
+    const barSec = chart.perBar * (chart.beats.length > 1 ? chart.beats[1] - chart.beats[0] : 60 / chart.bpm);
+    const waiting = () => [...play.singles.filter((n) => !n.judged).map((n) => n.item), ...play.rolls.map((r) => r.item)].sort((a, b) => a.s - b.s);
+    let lane = null;
+    let V = null; // いまの見せ方の寿命
+    const look = () => {
+      V?.end();
+      V = L.child();
+      lane = ms.view === 'score' ? makeDrumScore({ L: V, chart }) : makeDrumLane({ L: V, barSec });
+      lane.load(waiting());
+    };
+    look();
 
     const press = (kind) => {
       if (ended) return;
@@ -207,13 +222,19 @@ export async function mountDrum(root, { game, gen, life, query }) {
         for (const r of play.rolls) if (r.item.s < from && r.item.end > from) from = r.item.end + 0.1;
         const next = withWords(chartOf(p.level).notes);
         play.swap(next, from, p.level);
-        lane.load([...play.singles.filter((n) => !n.judged).map((n) => n.item), ...play.rolls.map((r) => r.item)].sort((a, b) => a.s - b.s));
+        lane.load(waiting());
       } }).map((it) => ({ ...it, main: true })),
       { id: 'rate', type: 'step', label: '速さ', options: RATE_STEPS, get: () => ms.rate, set: (rate) => {
         saveMode({ rate });
         changed = true;
         tempo.set(60 * rate, clock() + AHEAD);
         play.retime();
+      } },
+      { id: 'view', type: 'switch', label: '見せ方', on: '楽譜', off: '丸', get: () => ms.view === 'score', set: (on) => {
+        saveMode({ view: on ? 'score' : 'lane' });
+        const old = lane.el;
+        look();
+        old.replaceWith(lane.el);
       } },
     ] });
     root.replaceChildren(

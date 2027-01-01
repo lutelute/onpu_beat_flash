@@ -2,21 +2,10 @@
 //   ドン = 塗った丸、カッ = 太い輪、連打 = 丸い端の帯。色だけでなく形でも見分けられるように
 // 描く部分は 1 つずつ関数に分けてある（見た目を変えるときは、その関数だけを直す）。寸法は core/drumFlow.js
 import { BIG, flowSpeed, gapsOf, laneLayout } from '../core/drumFlow.js';
+import { colorsOf, fitCanvas, makeHud } from './drumHud.js';
 
 const TAU = Math.PI * 2;
-const POP = 0.55; // 判定の字の出ている秒
 const RING = 0.32; // 輪の広がる秒
-const FONT = 'system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif';
-const LABEL = { perfect: 'Perfect', great: 'Great', good: 'Good', miss: 'Miss' };
-
-function colorsOf(el) {
-  const cs = getComputedStyle(el);
-  const v = (n) => cs.getPropertyValue(n).trim();
-  return {
-    ink: v('--ink'), sub: v('--sub'), line: v('--line'), paper: v('--paper'), ok: v('--ok'), warn: v('--warn'), ng: v('--ng'), gold: v('--gold'),
-    don: v('--don'), donEdge: v('--don-edge'), ka: v('--ka'), kaIn: v('--ka-in'), band: v('--drum-band'), pit: v('--surface-2'),
-  };
-}
 
 /**
  * 流す音（game の item）には、口で言うリズム word を付けておく（core/drumFlow.js の withWords）
@@ -27,25 +16,22 @@ export function makeDrumLane({ L, barSec }) {
   const cv = h2canvas();
   const ctx = cv.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const hud = makeHud({ ctx, still });
+  const { text, pill } = hud.pen;
   let lay = null;
+  let top = null; // ゲージと字の置き場（drumHud.js の at）
   let col = null;
   let colAt = -Infinity;
   let gaps = [];
   let pps = 0; // いまの速さ（難しさを途中で変えたら、なめらかに近づける）
   let goal = 0;
-  let pops = []; // { at, grade, late }
   let rings = []; // { at, kind, big }
-  let bump = -1; // コンボの増えた時刻
 
   const resize = () => {
-    const w = cv.clientWidth;
-    const h = cv.clientHeight;
-    if (!w || !h) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lay = laneLayout(w, h, gaps);
+    const size = fitCanvas(cv, ctx);
+    if (!size) return;
+    lay = laneLayout(size.w, size.h, gaps);
+    top = { gauge: lay.gauge, y: lay.y - lay.band / 2 - lay.line * 0.42, line: lay.line, popX: lay.hitX, comboX: Math.max(size.w * 0.5, lay.hitX + 105), right: size.w - 14 };
     pps = goal = flowSpeed(lay, barSec, gaps);
   };
   const watch = new ResizeObserver(resize);
@@ -58,47 +44,7 @@ export function makeDrumLane({ L, barSec }) {
     if (lay) goal = flowSpeed(lay, barSec, gaps);
   }
 
-  const text = (s, x, y, size, color, { align = 'center', weight = 800, edge = null } = {}) => {
-    ctx.font = `${weight} ${size}px ${FONT}`;
-    ctx.textAlign = align;
-    ctx.textBaseline = 'middle';
-    if (edge) {
-      ctx.lineWidth = Math.max(3, size * 0.22);
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = edge;
-      ctx.strokeText(s, x, y);
-    }
-    ctx.fillStyle = color;
-    ctx.fillText(s, x, y);
-  };
-  const pill = (x, y, w, h) => {
-    ctx.beginPath();
-    ctx.roundRect(x, y, Math.max(h, w), h, h / 2);
-  };
-
   // ---------------- 部分ごとの絵 ----------------
-  function drawGauge({ gauge: value, clear, cleared }) {
-    const { x, y, w, h } = lay.gauge;
-    ctx.fillStyle = col.pit;
-    pill(x, y, w, h);
-    ctx.fill();
-    ctx.strokeStyle = col.line;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    if (value > 0) {
-      ctx.save();
-      pill(x, y, w, h);
-      ctx.clip();
-      ctx.fillStyle = cleared ? col.ok : col.don;
-      ctx.fillRect(x, y, (w * value) / 100, h);
-      ctx.restore();
-    }
-    // クリアの線
-    const cx = x + (w * clear) / 100;
-    ctx.fillStyle = col.ink;
-    ctx.fillRect(cx - 1, y - 3, 2, h + 6);
-    text('クリア', Math.min(cx + 5, x + w - 36), y + h + 9, 10, cleared ? col.ok : col.sub, { align: 'left', weight: 700 });
-  }
   function drawBand(xOf, bars, beats, now) {
     const { w, y, band, hitX, r } = lay;
     ctx.fillStyle = col.band;
@@ -182,13 +128,12 @@ export function makeDrumLane({ L, barSec }) {
   }
   function drawWord(word, x, room) {
     if (!word) return;
-    ctx.font = `700 ${lay.word}px ${FONT}`;
     let s = word;
-    if (s.length === 2 && ctx.measureText(s).width > room - 3) s = s[0]; // 字が重ならないように
+    if (s.length === 2 && hud.pen.width(s, lay.word, 700) > room - 3) s = s[0]; // 字が重ならないように
     text(s, x, lay.y + lay.band / 2 + lay.word * 0.5 + 5, lay.word, col.sub, { weight: 700 });
   }
   function drawEffects(t) {
-    const { y, r, hitX, line, band } = lay;
+    const { y, r, hitX } = lay;
     rings = rings.filter((e) => t - e.at < RING);
     if (!still) {
       for (const e of rings) {
@@ -202,28 +147,6 @@ export function makeDrumLane({ L, barSec }) {
       }
       ctx.globalAlpha = 1;
     }
-    pops = pops.filter((e) => t - e.at < POP).slice(-1); // いちばん新しいものだけ
-    for (const e of pops) {
-      const k = (t - e.at) / POP;
-      const size = Math.min(24, line * 0.62);
-      ctx.globalAlpha = Math.min(1, 3 * (1 - k));
-      ctx.font = `800 ${size}px ${FONT}`;
-      const s = LABEL[e.grade] + (e.timing ? ` ${e.timing}` : '');
-      const x = Math.max(hitX, ctx.measureText(s).width / 2 + 10);
-      text(s, x, y - band / 2 - line * 0.42 - (still ? 0 : 4 * k), size, e.grade === 'miss' ? col.ng : e.grade === 'good' ? col.warn : col.ok);
-      ctx.globalAlpha = 1;
-    }
-  }
-  function drawScore(t, { points, streak }) {
-    const { w, y, band, line } = lay;
-    const at = y - band / 2 - line * 0.42;
-    text(points.toLocaleString('ja-JP'), w - 14, at, Math.min(22, line * 0.58), col.ink, { align: 'right' });
-    if (streak < 5) return;
-    const k = still ? 0 : Math.max(0, 1 - (t - bump) / 0.12);
-    const size = Math.min(28, line * 0.7) * (1 + 0.14 * k);
-    const mid = Math.max(w * 0.5, lay.hitX + 105);
-    text(String(streak), mid, at, size, col.ink, { align: 'right' });
-    text('コンボ', mid + 5, at + size * 0.12, Math.max(10, size * 0.48), col.sub, { align: 'left', weight: 700 });
   }
 
   /**
@@ -246,7 +169,7 @@ export function makeDrumLane({ L, barSec }) {
     const reach = r * BIG + 4;
     ctx.clearRect(0, 0, w, lay.h);
     const score = game.score();
-    drawGauge(score);
+    hud.drawGauge(top, col, score);
     drawBand(xOf, bars, beats, now);
     // 見えている音を集めて、遠いほうから描く（手前の音ほど上）
     const seen = [];
@@ -278,13 +201,10 @@ export function makeDrumLane({ L, barSec }) {
       if (roll?.hits) text(String(roll.hits), Math.min(x2, Math.max(x, hitX)), lay.y + 1, r * 1.25, '#fff', { edge: '#5a2a08' });
     }
     drawEffects(t);
-    drawScore(t, score);
+    hud.drawPop(top, col, t);
+    hud.drawScore(top, col, t, score);
     if (count) text(String(count), hitX, lay.y + 1, r * 1.7, col.ink); // 叩く場所の丸の中（まだ何も重ならない）
-    // 曲の進み具合（いちばん下の細い線）
-    ctx.fillStyle = col.pit;
-    ctx.fillRect(0, lay.h - 4, w, 4);
-    ctx.fillStyle = col.sub;
-    ctx.fillRect(0, lay.h - 4, (w * Math.max(0, Math.min(now, length))) / length, 4);
+    hud.drawProgress(w, lay.h, col, now, length);
   }
 
   return {
@@ -292,13 +212,9 @@ export function makeDrumLane({ L, barSec }) {
     draw,
     load,
     /** 判定を見せる。r = drumGame の press・sweep の戻り値 */
-    judged({ note, grade, dt }) {
-      const at = performance.now() / 1000;
-      const near = grade === 'great' || grade === 'good';
-      pops.push({ at, grade, timing: near ? (dt < 0 ? '早め' : '遅め') : '' });
-      if (grade === 'miss') return;
-      bump = at;
-      rings.push({ at, kind: note.item.kind, big: note.item.big });
+    judged(r) {
+      hud.judged(r);
+      if (r.grade !== 'miss') rings.push({ at: performance.now() / 1000, kind: r.note.item.kind, big: r.note.item.big });
     },
     rolled: () => rings.push({ at: performance.now() / 1000, kind: 'don', big: false }),
     /** いま見えている右端まで、あと何秒か（曲のもとの速さで） */

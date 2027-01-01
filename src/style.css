@@ -1410,6 +1410,36 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; m
 .drum-stage::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: var(--in-s); }
 .drum-lane { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .runbar .progress.drum-title { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 楽譜：上にゲージと字（canvas）、その下に段。弾いている段だけ、うすく色を敷く */
+.drum-score { position: absolute; inset: 0; color: var(--ink); }
+.ds-hud { position: absolute; inset: 0; width: 100%; height: 100%; }
+body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage:has(> .drum-score) { max-height: 620px; }
+.ds-rows { position: absolute; left: 0; right: 0; display: grid; grid-auto-rows: minmax(0, 1fr); }
+.ds-slot { position: relative; border-radius: 14px; margin: 0 4px; }
+.ds-slot.now { background: var(--drum-band); }
+.ds-row { position: absolute; left: 6px; right: 6px; top: 50%; translate: 0 -50%; }
+.ds-row.wait { visibility: hidden; }
+.ds-row svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ds-note { transform-box: fill-box; }
+.ds-note.don { color: var(--don); } .ds-note.ka { color: var(--ka); }
+.ds-note :is(path, rect):not(.ds-acc, .ds-trem) { fill: currentColor; stroke: none; }
+.ds-note.ka .vf-notehead path { stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.ds-note .vf-stem path {stroke: var(--ink); fill: none; } .ds-note .vf-flag path { fill: var(--ink); }
+.ds-note.big .vf-notehead { transform-box: fill-box; transform-origin: 80% 50%; transform: scale(1.3); }
+.ds-acc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ds-trem { fill: none; stroke: var(--ink); stroke-width: 2.6; }
+.ds-rollbar { fill: var(--don); opacity: 0.22; }
+.ds-note.g-perfect { color: var(--ok); } .ds-note.g-great { color: color-mix(in srgb, var(--ok) 62%, var(--ka)); } .ds-note.g-good { color: var(--warn); } .ds-note.g-miss { color: var(--ng); }
+.ds-note.g-miss .vf-notehead { opacity: 0.55; }
+.ds-word { font-size: 11.5px; font-weight: 700; text-anchor: middle; fill: var(--don-edge); } .ds-word.ka { fill: var(--ka); }
+.ds-hits { font-size: 14px; font-weight: 800; text-anchor: middle; fill: var(--don-edge); }
+.ds-no { font-size: 9.5px; font-weight: 700; fill: var(--sub); }
+.ds-line { position: absolute; left: 0; top: 0; width: 3px; border-radius: 99px; background: var(--focus-note); opacity: 0; pointer-events: none; will-change: transform; }
+.ds-line.on { opacity: 0.85; }
+.ds-count { position: absolute; left: 0; top: 0; min-width: 1.3em; line-height: 1.3; text-align: center; border-radius: 99px; background: color-mix(in srgb, var(--paper) 86%, transparent); font-weight: 800; pointer-events: none; } .ds-count:empty { display: none; }
+/* 見せ方を選ぶ札の絵 */
+.seg button.with-art { display: grid; justify-items: center; gap: 4px; padding-block: 8px; } .seg-art svg { display: block; width: min(96px, 30vw); height: auto; }
+@media (max-width: 599px) { .run-tools > [data-tool='view'] { display: none; } } /* スマホ縦は 1 段に入らないので、始める前の画面で選ぶ */
 /* 太鼓：まん中の面がドン、ふちと外側がカッ。大きさは、この箱の幅と高さから決まる */
 .drum-pad { position: relative; flex: 0 0 40dvh; container-type: size; border-radius: 26px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; background: var(--surface-2); box-shadow: var(--in-s); }
 .drum-pad > * { position: absolute; margin: 0; padding: 0; border: 0; }

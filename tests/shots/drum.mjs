@@ -37,7 +37,22 @@ async function open(t, { width, height, store, hash }) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewport({ width, height });
-  await page.evaluateOnNewDocument(() => { window.__ONPU_E2E__ = true; });
+  await page.evaluateOnNewDocument(() => {
+    window.__ONPU_E2E__ = true;
+    // 1 コマの計算にかかった時間（画面の無いブラウザは塗りが遅いので、コマの数だけでは分からない）
+    const own = window.__cost = { n: 0, sum: 0, over: 0, worst: 0 };
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (fn) => raf((t) => {
+      const t0 = performance.now();
+      fn(t);
+      const d = performance.now() - t0;
+      if (!window.__frames) return;
+      own.n++;
+      own.sum += d;
+      if (d > 8) own.over++;
+      own.worst = Math.max(own.worst, d);
+    });
+  });
   await page.goto(BASE);
   await page.evaluate((v) => localStorage.setItem('onpu-beat-flash.v1', v), JSON.stringify({ v: 1, gen: {}, mode: {}, ...store }));
   await page.goto(`${BASE}?shots${hash}`);
@@ -108,14 +123,15 @@ for (const [name, view, width, height, theme, level, song, times] of SHOTS) {
     }
     if (view === 'score') {
       // 画面の上での、となりの玉の中心の間隔（同じ段の中）
-      const close = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.ds-row')].filter((r) => r.getClientRects().length).flatMap((r) => {
+      const close = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.ds-row:not(.wait)')].flatMap((r) => {
         const xs = [...r.querySelectorAll('.ds-note .vf-notehead')].map((e) => { const b = e.getBoundingClientRect(); return (b.left + b.right) / 2; }).sort((a, b) => a - b);
         return xs.slice(1).map((x, i) => x - xs[i]);
       })));
       t.diagnostic(`玉の中心のいちばん狭い間隔 ${close.toFixed(1)}px`);
       assert.ok(close >= 12.9, `玉の間隔が狭い ${close}`);
     }
-    const f = await page.evaluate(() => window.__frames);
+    const [f, c] = await page.evaluate(() => [window.__frames, window.__cost]);
+    t.diagnostic(`1 コマの計算：平均 ${(c.sum / c.n).toFixed(2)} ミリ秒、8 ミリ秒を超えた回数 ${c.over}（いちばん長い ${c.worst.toFixed(1)}）`);
     t.diagnostic(`コマ ${f.n}、34 ミリ秒より遅いコマ ${f.slow}（いちばん長い ${f.worst} ミリ秒）`);
     assert.deepEqual(errors, []);
   });
