@@ -14,7 +14,11 @@ export const RANGE = {
   violin: [55, 95], cello: [36, 64], pizz: [36, 86], harp: [36, 96], strings: [36, 88], trumpet: [55, 87], tuba: [28, 52], mutetrumpet: [55, 87],
   horn: [41, 77], brass: [43, 83], sax: [46, 78], oboe: [58, 86], clarinet: [50, 86], piccolo: [74, 102], flute: [60, 96], shakuhachi: [55, 83],
   shamisen: [48, 84], koto: [48, 88],
+  marimba: [48, 96], bassoon: [34, 70], trombone: [34, 74], cbass: [28, 56], trem: [40, 88], strhi: [88, 104], timp: [40, 58], choir: [43, 83], celesta: [60, 105], cembalo: [36, 88], pipeorgan: [36, 96],
 };
+/** 伸ばす楽器（一覧 index.json の hold と同じ。テストで確かめる） */
+export const HOLD = new Set(['accordion', 'violin', 'cello', 'strings', 'trumpet', 'tuba', 'mutetrumpet', 'horn', 'brass', 'sax', 'oboe', 'clarinet', 'piccolo', 'flute', 'shakuhachi',
+  'organ', 'drive', 'synbass', 'square', 'saw', 'pad', 'synstr', 'bassoon', 'trombone', 'cbass', 'trem', 'choir', 'strhi', 'pipeorgan']);
 /** 旋律がいちばん気持ちよく鳴る、平均の高さ */
 export const SWEET = {
   piano: 74, glocken: 88, musicbox: 84, accordion: 67, nylon: 64, violin: 78, cello: 55, strings: 74, trumpet: 71, mutetrumpet: 76, horn: 62, brass: 67,

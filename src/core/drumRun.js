@@ -25,9 +25,10 @@ export function sideOfHit(hit, bindings = {}) {
 export function countIn(chart, song) {
   const beat = chart.beats.length > 1 ? chart.beats[1] - chart.beats[0] : 60 / chart.bpm;
   // 読み込んだ曲は、主旋律が前奏のあとから入ることがあるので、どれかの音が鳴る前に
-  const first = song.up ? (song.own ? chart.music[0] : chart.music.find((n) => n.main))?.s ?? 0 : 0;
+  const first = song.score ? song.score.from : song.up ? (song.own ? chart.music[0] : chart.music.find((n) => n.main))?.s ?? 0 : 0;
   const end = chart.beats.findLast((s) => s <= first + 1e-6) ?? 0;
-  const n = chart.perBar < 3 ? chart.perBar * 2 : chart.perBar;
+  const quick = song.score && chart.perBar * beat < 1.3; // 全パートの速い曲は、1 小節だけでは短すぎる
+  const n = chart.perBar < 3 || quick ? chart.perBar * 2 : chart.perBar;
   const beats = Array.from({ length: n }, (_, i) => ({ s: end - (n - i) * beat, left: n - i, accent: i % chart.perBar === 0 }));
   return { from: beats[0].s, end, beats };
 }
@@ -122,6 +123,8 @@ export function headline({ completed, misses, judged, cleared, gauge }) {
 
 export const CLEARED = 1;
 export const FULL_COMBO = 2;
+/** 記録に使う曲の番号。全パートの曲は譜面がちがうので、前の短い形の記録とは別に取る（前の記録は消さない） */
+export const recordId = (song) => (song.full ? `${song.id}+full` : song.id);
 /** 自己ベスト（点）の鍵。part は、読み込んだ曲でパートを選んだときだけ */
 export const bestKey = (song, level, rate, part = 'auto') => `drum|${song}|${level}|${rate}${part === 'auto' ? '' : `|${part}`}`;
 /** できた印の鍵（1 = クリア、2 = フルコンボ）。速さは問わない */

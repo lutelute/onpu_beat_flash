@@ -8,10 +8,13 @@
 import { feelOf, layoutOf } from './drumChart.js';
 import { topLine } from './songs.js';
 import {
-  BASS_LOW, BASS_MOVES, BUILTIN, CHORD_BEATS, CHORD_LOW, FIXED, GM_DRUMS, HIT_SEC, NAMES, PERC, PLANS, PROGRAMS, RANGE, SWEET, planKey,
+  BASS_LOW, BASS_MOVES, BUILTIN, CHORD_BEATS, CHORD_LOW, FIXED, GM_DRUMS, HIT_SEC, HOLD, NAMES, PERC, PLANS, PROGRAMS, RANGE, SWEET, planKey,
 } from './arrangeKit.js';
 
 export const MAX_VOICES = 28; // 同時に鳴らす音
+export const SCORE_VOICES = 44; // 同じく、全パートの曲
+const LOOSE = new Set(['strings', 'strhi', 'trem', 'pizz', 'violin', 'cello', 'cbass', 'flute', 'piccolo', 'oboe', 'clarinet', 'bassoon', 'sax']); // 時刻を少しゆらす（弦と木管）
+const JOIN = { every: 2.6, over: 0.3 }; // 長い音の弾き足し（秒）。速さ 0.6 倍でも、録音の長さに収まる
 const MAX_INSTS = 9; // 読み込んだ曲で使う楽器の種類
 const EPS = 0.02;
 const REACH = 4; // 録音のある高さから、これだけ（半音）は外れてよい
@@ -34,6 +37,7 @@ const fifthOf = (c) => (c.tones.includes(7) ? 7 : c.tones[2]);
 
 /** 曲と譜面 → 鳴らすものの並び。part は、読み込んだ曲で叩くパートを選んだとき */
 export function arrange(song, chart, { part } = {}) {
+  if (song.score) return playScore(song, chart);
   const A = makeWriter(song, chart, layoutOf(song, part));
   if (song.own) playParts(A);
   else if (song.chords) playBand(A);
@@ -90,12 +94,12 @@ function makeWriter(song, chart, lay) {
   };
 }
 
-/** 同時に鳴る音を MAX_VOICES までに。旋律の席が無ければ、鳴っている伴奏を 1 つ、そこで止める */
-function thin(list) {
+/** 同時に鳴る音を max までに。旋律の席が無ければ、鳴っている伴奏を 1 つ、そこで止める */
+function thin(list, max = MAX_VOICES) {
   let on = [];
   return list.filter((e) => {
     on = on.filter((x) => x.s + x.d > e.s);
-    if (on.length >= MAX_VOICES) {
+    if (on.length >= max) {
       const give = e.main ? on.find((x) => !x.main) : null;
       if (!give) return false;
       give.d = e.s - give.s;
@@ -200,6 +204,55 @@ function playDrums(A, plan, up) {
     if (plan.sleigh) for (let k = 0; k < bar.len; k++) { put('kit', 'sleigh', k, 0.34); put('kit', 'sleigh', k + up, 0.22); }
   });
   if (kit?.crash) A.hit(kit.crash[0], kit.crash[1], last, kit.crash[2]);
+}
+
+/**
+ * 全パートの曲（core/scoreSong.js）：書いてある音を、書いてある強さで、そのまま。伴奏・ドラム・ハモり・飾りは足さない
+ * 並びに足すもの： amp = [はじめ, 終わり] の大きさ（終わりに向けて消える曲だけ）、xin・xout = 長い音の継ぎ目（重ねてつなぐ）
+ */
+function playScore(song, chart) {
+  const { at, rounds, stride } = layoutOf(song);
+  const { notes, hits, fade } = song.score;
+  const rnd = wobble(hash(song.id));
+  const from = chart.length - fade;
+  const amp = (s) => (fade && s > from ? Math.max(0, 1 - (s - from) / fade) ** 1.5 : 1);
+  const list = [];
+  const push = (e) => {
+    const d = Math.min(e.d, chart.length - e.s);
+    if (d > 0.02) list.push({ ...e, d, ...(fade && e.s + d > from && { amp: [amp(e.s), amp(e.s + d)] }) });
+  };
+  for (let round = 0; round < rounds; round++) {
+    const go = (b) => at(b + round * stride);
+    const keys = []; // ピアノ
+    for (const n of notes) {
+      const s0 = go(n.b);
+      const s = Math.max(0, s0 + (LOOSE.has(n.inst) ? rnd() * 0.004 : 0));
+      const e = { inst: n.inst, midi: n.m, s, d: Math.max(0.05, go(n.b + n.d) - s0), vel: Math.min(1, Math.max(0.04, n.v)), main: n.main, role: n.main ? 'lead' : 'part' };
+      if (n.inst === 'piano') { keys.push(e); continue; }
+      // 録音より長くのばす音は、途中で弾き足して、重ねてつなぐ
+      const times = HOLD.has(n.inst) && e.d > 1.5 * JOIN.every ? Math.round(e.d / JOIN.every) : 1;
+      const step = e.d / times;
+      for (let i = 0; i < times; i++) push({ ...e, s: s + i * step, d: step + (i < times - 1 ? JOIN.over : 0), ...(i && { xin: JOIN.over }), ...(i < times - 1 && { xout: JOIN.over }) });
+    }
+    // ペダルの代わり：次の音が鳴るまで、少し余韻を残す。同じ鍵をもう一度弾くところは、そこで切る
+    const onsets = [...new Set(keys.map((e) => e.s))];
+    const again = new Map();
+    let k = onsets.length - 1;
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const e = keys[i];
+      const end = e.s + e.d;
+      while (k > 0 && onsets[k - 1] >= end - 0.005) k--;
+      while (k < onsets.length - 1 && onsets[k] < end - 0.005) k++;
+      const next = onsets[k] >= end - 0.005 ? onsets[k] : end + 0.5;
+      // 短く切る音は短いまま、ゆったりした音は、次の音が鳴るところまで（休みで急に無音にならないように）
+      const ring = Math.min(next + 0.05, end + (e.d < 0.45 ? 0.1 + 0.6 * e.d : 2), again.get(e.midi) ?? Infinity);
+      again.set(e.midi, e.s);
+      push({ ...e, d: Math.max(0.05, ring - e.s) });
+    }
+    for (const x of hits) push({ inst: x.inst, hit: x.hit, s: go(x.b), d: HIT_SEC[x.hit] ?? 0.25, vel: Math.min(1, x.v), main: false, role: 'perc' });
+  }
+  list.sort((a, b) => a.s - b.s || Number(b.main) - Number(a.main) || (a.midi ?? 0) - (b.midi ?? 0));
+  return thin(list, SCORE_VOICES);
 }
 
 /** 曲集の曲：和音の並びから、低音・和音・弦・打楽器 */

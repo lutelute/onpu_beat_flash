@@ -14,9 +14,10 @@ import { makeRng } from '../src/core/rng.js';
 
 const LEVELS = Object.keys(DRUM_LEVELS);
 const ALL = [...SONGS, ...BOOK.map(bookSong)];
-const t0 = performance.now();
+const cpu = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; }; // ほかのテストで混んでいても変わらないように、使った CPU の時間で（ミリ秒）
+const t0 = cpu();
 const charts = new Map(ALL.map((song) => [song, Object.fromEntries(LEVELS.map((level) => [level, drumChart(song, { level })]))]));
-const took = performance.now() - t0;
+const took = cpu() - t0;
 const each = (fn) => { for (const [song, by] of charts) for (const level of LEVELS) fn(by[level], song, level); };
 /** 合わない曲をまとめて出す */
 const none = (bad) => assert.deepEqual(bad.slice(0, 12), [], `${bad.length} 件`);
@@ -29,7 +30,7 @@ const of = (feel) => ALL.filter((s) => feelOf(s) === feel);
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
 test('全曲の譜面：作るのが遅すぎない。2 回作っても同じ', () => {
-  assert.ok(took < 10000, `${Math.round(took)} ミリ秒`);
+  assert.ok(took < 5000,`${Math.round(took)} ミリ秒`);
   for (const song of ALL) for (const level of LEVELS) assert.deepEqual(drumChart(song, { level }), charts.get(song)[level], song.title);
 });
 

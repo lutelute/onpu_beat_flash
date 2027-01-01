@@ -14,6 +14,7 @@ function serviceWorker() {
       const built = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
       // public/ のうち、アプリが使うもの（maskable の元 SVG と共有用の大きな画像は除く）
       // フォルダ（sounds）は入れない。楽器の音は合わせて 13MB あるので、使ったものだけを render/band.js が別の入れ物にしまう。先に入れるのは置き場の一覧だけ
+      // 全パートの曲（scores。2.8MB）も入れない。遊んだ曲だけを、sw.js が自分の入れ物にしまう（版が上がると入れ物ごと替わり、次に遊んだときに新しいものを読む）
       const pub = readdirSync('public', { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.') && !['icon-maskable.svg', 'og.png'].includes(f.name)).map((f) => f.name);
       const files = [...new Set(['./', './index.html', ...[...built, ...pub, 'sounds/index.json'].map((f) => `./${f}`)])];
       const version = createHash('sha256').update(files.join('\n') + pkg.version + built.map((f) => bundle[f].code ?? '').join('')).digest('hex').slice(0, 12);

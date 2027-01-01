@@ -19,7 +19,30 @@ export const INST = {
   piccolo: [0.7, -0.2, 0.5, 0.04, 0.015], flute: [0.95, -0.06, 0.6, 0.05, 0.025], shakuhachi: [1, -0.1, 0.65, 0.05, 0.025],
   square: [0.6, 0, 0.3, 0.03, 0.005], saw: [0.6, 0, 0.3, 0.03, 0.005], shamisen: [1, 0.25, 0.4, 0.12, 0], koto: [0.95, -0.25, 0.5, 0.25, 0],
   kit: [0.8, 0, 0.2, 0.1, 0], brush: [0.8, 0, 0.25, 0.1, 0], orch: [0.6, 0, 0.5, 0.2, 0], e808: [0.5, 0, 0.1, 0.1, 0], dance: [0.6, 0, 0.1, 0.1, 0],
+  // 全パートの曲（オーケストラ）で使うもの
+  bassoon: [0.85, 0.08, 0.55, 0.05, 0.02], trombone: [0.8, 0.3, 0.6, 0.05, 0.02], cbass: [0.95, 0.35, 0.55, 0.07, 0.05], trem: [0.7, -0.15, 0.7, 0.08, 0.04], strhi: [0.6, -0.35, 0.7, 0.08, 0.05],
+  timp: [0.9, 0.05, 0.75, 0.25, 0], choir: [0.75, 0, 0.75, 0.1, 0.06], celesta: [0.7, -0.25, 0.6, 0.25, 0], cembalo: [0.7, -0.05, 0.45, 0.07, 0], pipeorgan: [0.7, 0, 0.75, 0.07, 0.015],
 };
+// 全パートの曲の、舞台の並び [左右, 残響]。書いていない楽器は INST のまま。弦は 1 つの録音なので、高さで席を分ける（seatOf）
+const HALL = {
+  strhi: [-0.38, 0.72], violin: [-0.22, 0.6], cello: [0.28, 0.62], cbass: [0.38, 0.6],
+  piccolo: [-0.12, 0.62], flute: [-0.07, 0.65], oboe: [0.05, 0.62], clarinet: [-0.03, 0.62], bassoon: [0.09, 0.62], sax: [0.12, 0.6],
+  horn: [0.2, 0.75], trumpet: [0.27, 0.68], trombone: [0.33, 0.68], tuba: [0.36, 0.65], brass: [0.28, 0.68],
+  timp: [0.06, 0.85], orch: [0, 0.85], kit: [0.12, 0.8], choir: [0, 0.85], pipeorgan: [0, 0.85],
+  harp: [-0.4, 0.65], celesta: [-0.3, 0.65], glocken: [-0.25, 0.7], marimba: [0.2, 0.6], cembalo: [-0.05, 0.5], piano: [-0.05, 0.42],
+};
+const DESK = [[67, -0.32], [55, -0.08], [0, 0.28]]; // バイオリン・ビオラ・チェロの高さ
+const SECTION = new Set(['strings', 'trem', 'pizz']);
+/** 全パートの曲の 1 音の席：{ key: 道の名前, pan, rev }。solo = ピアノだけの曲（残響は少なめ） */
+export function seatOf(e, solo) {
+  if (solo) return { key: 'solo', pan: 0, rev: 0.26 };
+  if (SECTION.has(e.inst)) {
+    const i = DESK.findIndex(([low]) => e.midi >= low);
+    return { key: `${e.inst}${i}`, pan: DESK[i][1], rev: 0.72 };
+  }
+  const [pan, rev] = HALL[e.inst] ?? INST[e.inst].slice(1, 3);
+  return { key: e.inst, pan, rev };
+}
 const ONE = 0.1; // 音量 1・強さ 1 の音の、はじめの 0.3 秒の強さ
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const force = (vel) => vel ** 1.5;
@@ -38,7 +61,7 @@ export function gainOf(rows, row, e) {
 }
 
 // 見積もりに使う、響きの長さ（秒）。はじく楽器のうち、ほかより早く消えるもの
-const FADE = { pizz: 0.25, musicbox: 0.45, glocken: 0.5, shamisen: 0.35, marimba: 0.3, mute: 0.2 };
+const FADE = { pizz: 0.25, musicbox: 0.45, glocken: 0.5, shamisen: 0.35, marimba: 0.3, mute: 0.2, timp: 0.5, celesta: 0.5, cembalo: 0.5 };
 const RING = 0.9; // そのほか
 const STAY = { shakuhachi: 0.5 }; // 伸ばす楽器のうち、吹きはじめより小さくなるもの（2 乗で）
 /** 1 音の強さの合計（強さの 2 乗 × 秒）の見積もり */
@@ -68,7 +91,25 @@ function pianoPower(midi, d, vel) {
 export const OLD_VEL = { main: 0.5, back: 0.26 };
 const CHORD_TRIM = 1 / Math.sqrt(0.75); // playEventsAt が 1 音だけのときに掛ける数
 
-const WANT = 1.3; // 旋律の強さは、伴奏ぜんぶのこの倍（2 乗で）
+const SCORE_WANT = 0.8; // 全パートの曲：旋律の強さは、伴奏ぜんぶの、少なくともこの倍（2 乗で。−1dB）
+/**
+ * 全パートの曲の、旋律と伴奏の音量。楽器どうしの釣り合いはデータのほうで整えてあるので、旋律が埋もれるときだけ伴奏を下げる
+ * @param gain 曲ごとの大きさの倍率（data/scores.js。書き出した音を測って決めた）
+ */
+export function scoreMix(events, index, gain = 1) {
+  let main = 0;
+  let rest = 0;
+  for (const e of events) {
+    if (!index.files[e.inst]) continue;
+    const p = powerOf(index.files[e.inst], e, index.hold.includes(e.inst));
+    if (e.main) main += p;
+    else rest += p;
+  }
+  const back = rest > 0 ? clamp(Math.sqrt(main / (SCORE_WANT * rest)), 0.35, 1) : 1;
+  return { main: gain, back: gain * back };
+}
+
+const WANT = 1.3;// 旋律の強さは、伴奏ぜんぶのこの倍（2 乗で）
 const TOTAL = 1.13;// 全体の大きさ（見積もりと、書き出した音 tests/shots/band.mjs との差を直す）
 const HEAD = 20; // 曲のはじめ（秒）
 /**
