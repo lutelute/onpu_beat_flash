@@ -70,6 +70,19 @@ test('コマ：バンドとピアノで、1 コマの計算の時間とコマ落
   }
 });
 
+test('画面：始める前の画面の「曲の音」', async () => {
+  const p = await browser.newPage();
+  await p.evaluateOnNewDocument(() => { window.__ONPU_E2E__ = true; });
+  for (const [name, width, height] of [['phone', 390, 760], ['pc', 1280, 800]]) {
+    await p.setViewport({ width, height });
+    await p.goto(`http://localhost:${PORT}/?${name}#/game/drum`);
+    await p.waitForSelector('[data-fk="tone"]');
+    await p.$eval('[data-fk="tone"]', (e) => e.scrollIntoView({ block: 'center' }));
+    await p.screenshot({ path: join(out, `band-setup-${name}.png`) });
+  }
+  await p.close();
+});
+
 // あとで厚くなるので、60 秒までも見る（書き出しに 1 曲 1 分ほどかかる）
 for (const [name, ids, sec] of [['感じ 10 種', TEN, 20], ['ほかの曲', MORE, 20], ['60 秒まで', TEN, 60]]) {
   test(name, async (t) => {

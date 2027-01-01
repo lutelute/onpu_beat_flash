@@ -1213,6 +1213,8 @@ await scenario('オフライン版（1 枚の HTML）：保存できないブラ
   await p.type('.sp-search', 'ドナウ');
   await p.click('.songrow[data-song="donau"] .sr-pick');
   await p.waitForFunction(() => document.querySelector('.song-title')?.textContent.includes('ドナウ') && !document.querySelector('.songpick'), { timeout: 5000 });
+  // 楽器は入っていないので、「曲の音」は選べない（いままでの音で鳴る。ほかのファイルを読まないことは下で確かめる）
+  expect(!!(await p.$('[data-fk="music"]')) && !(await p.$('[data-fk="tone"]')), 'オフライン版に「曲の音」が出る');
   await p.click('.actions.sticky .btn.primary');
   await p.waitForSelector('.drum-lane canvas', { timeout: 5000 });
   await p.keyboard.press('Escape');
@@ -1772,6 +1774,92 @@ await scenario('太鼓ビート：自分の MIDI と楽譜のファイルを読�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+await scenario('太鼓ビート（バンドの音）：はじめの 1 回だけ楽器を読み込み、最後まで遊べる。次からは通信が無くても鳴る', async () => {
+  const got = [];
+  const watch = (r) => { if (/\/sounds\/.+\.mp3/.test(r.url())) got.push(r.url().split('/').at(-1)); };
+  page.on('request', watch);
+  try {
+    await open('#/', base());
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => caches.delete('sounds-onpu-1')));
+    await openDrum(drumStore(), false);
+    expect((await page.$eval('[data-fk="tone"][data-oid="band"]', (e) => e.getAttribute('aria-checked'))) === 'true', 'はじめが「バンド」でない');
+    expect(((await text('main')) ?? '').includes('2MB ほど'), '読み込む大きさの目安が無い');
+    await runDrum();
+    expect((await page.evaluate(() => window.__drum.tone)) === 'band', 'バンドの音にならない');
+    expect(got.length >= 3 && got.length <= 7 && new Set(got).size === got.length, `読んだ楽器 ${got}`);
+    await drumBot();
+    expect(await drumDone(80000), '曲が終わらない');
+    expect(((await text('.result h2')) ?? '').includes('フルコンボ'), `見出し ${await text('.result h2')}`);
+    const box = await page.evaluate(async () => {
+      const names = await caches.keys();
+      const list = async (n) => (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname);
+      return { sounds: await list('sounds-onpu-1'), app: (await Promise.all(names.filter((n) => n.startsWith('onpu-')).map(list))).flat() };
+    });
+    expect(box.sounds.length === got.length, `しまった楽器 ${box.sounds}`);
+    expect(!box.app.some((x) => x.endsWith('.mp3')) && box.app.some((x) => x.endsWith('/sounds/index.json')), 'アプリの入れ物の中身がおかしい');
+    // 2 回めは、通信なしで
+    got.length = 0;
+    await page.setOfflineMode(true);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('.songpick-open');
+    await runDrum();
+    expect((await page.evaluate(() => window.__drum.tone)) === 'band', '通信が無いとバンドの音にならない');
+    expect(!got.length, `2 回めも読み込んだ ${got}`);
+    await page.keyboard.press('Escape');
+  } finally {
+    page.off('request', watch);
+    await page.setOfflineMode(false);
+  }
+}, 120);
+
+await scenario('太鼓ビート（バンドの音）：楽器が読めない・遅い・通信の節約のときは、いままでの音で始まる', async () => {
+  for (const how of ['失敗', '返事が無い', '節約']) {
+    const ctx = await browser.createBrowserContext();
+    try {
+      const p = await ctx.newPage();
+      const errs = [];
+      let asked = 0;
+      p.on('pageerror', (e) => errs.push(e.message));
+      await p.setBypassServiceWorker(true);
+      await p.setRequestInterception(true);
+      p.on('request', (r) => {
+        if (!r.url().endsWith('.mp3')) return r.continue();
+        asked++;
+        if (how === '失敗') r.abort();
+      });
+      await p.evaluateOnNewDocument((save) => {
+        window.__ONPU_E2E__ = true;
+        if (save) Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
+      }, how === '節約');
+      await p.goto(`${BASE}#/game/drum`, { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('.songpick-open');
+      await sleep(300);
+      const t = Date.now();
+      await p.click('.actions.sticky .btn.primary');
+      await p.waitForFunction(() => window.__drum?.game, { timeout: 12000 });
+      const sec = (Date.now() - t) / 1000;
+      expect((await p.evaluate(() => window.__drum.tone)) === 'piano', `${how}：ピアノの音にならない`);
+      expect(how === '節約' ? !asked && sec < 3 : asked > 0 && sec < 8, `${how}：読もうとした数 ${asked}、始まるまで ${sec.toFixed(1)} 秒`);
+      if (how === '返事が無い') expect(sec > 2.5, `待たずに始まる ${sec.toFixed(1)} 秒`);
+      expect(!(await p.$('.toast.show, .notice')) && !errs.length, `${how}：エラーが出る ${errs}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+await scenario('太鼓ビート（バンドの音）：感じ 10 種の音を書き出すと、割れず、旋律が埋もれず、いままでと同じくらいの大きさ', async () => {
+  await openDrum(drumStore(), false);
+  const bad = [];
+  for (const id of ['radetzky', 'chairo', 'furusato', 'barcarolle', 'yuyake', 'muramatsuri', 'korobeiniki', 'morobito', 'habanera', 'elise']) {
+    const r = await page.evaluate((x) => window.__checkBand(x, 20), id);
+    const line = `${r.feel} ${id}：最大 ${r.peak.toFixed(2)}、全体 ${r.all}dB、旋律 ${r.main}dB、伴奏 ${r.back}dB（旋律−伴奏 ${(r.main - r.back).toFixed(1)}）、いままで ${r.old}dB（差 ${(r.all - r.old).toFixed(1)}）`;
+    console.log(`    ${line}`);
+    if (!(r.peak <= 0.98 && r.all > -50 && r.main - r.back > -5 && Math.abs(r.all - r.old) <= 3)) bad.push(line);
+  }
+  expect(!bad.length, bad.join('\n'));
+}, 480);
 
 await scenario('腕前：ホームに課題が 3 つ出て、終えると達成になり、レベル・カレンダー・バッジに出る', async () => {
   await open('#/', base({ stats: { read: { 'tenor:30:0': { n: 150, ok: 140, ms: 0, msN: 0, conf: {} } } } }));
