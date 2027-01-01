@@ -52,6 +52,8 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0,
   const bars = [];
   const BAR = card.bar; // 1 小節の拍
   const turns = BAR / card.beats; // 1 小節にカードが入る数
+  // 小節の「できた」に要る回数。4 回入るカードは 1 回まで外してよい（手のばらつきで 1 音外しただけで、やり直しにしない。毎回同じ所をまちがえれば 4 回とも外れる）
+  const enough = turns === 4 ? 3 : turns;
   const strong = (b) => (card.barline ? b % card.beats === card.barline : b === 0); // 小節の中の b 拍めは強いクリックか
 
   // カードは成績に入れないので、連符でない型も、となりの音までの間隔で判定の幅を狭める
@@ -210,7 +212,7 @@ export function makeDrillLoop({ card, kind, listen = () => true, tempo, lag = 0,
         if (tempo.beat(t) < (i + 1) * BAR || bar.reps.some((r) => r.left)) return;
         bar.closed = true;
         measure(bar);
-        done.push({ ok: !bar.reps.some((r) => r.bad), late: allLate() });
+        done.push({ ok: bar.reps.filter((r) => !r.bad).length >= enough, late: allLate() });
       });
       return { missed, done };
     },

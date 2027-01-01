@@ -153,12 +153,18 @@ test('weakCells：正解が 9 割に届かない型を苦手な順に。もう�
   assert.deepEqual(weakCells({}, cardOf), []);
 });
 
-test('cardDeck：3 回続けてできたらクリア。途中で失敗すると数え直す', () => {
+test('cardDeck：合わせて 3 回できたらクリア。できなくても減らず、カードを替えて戻っても残る', () => {
   const deck = cardDeck(['a', 'b']);
-  assert.deepEqual([true, true, false, true, true, true].map((ok) => deck.answer(ok)), [false, false, false, false, false, true]);
+  assert.deepEqual([true, false, true, false].map((ok) => [deck.answer(ok), deck.current.clean]), [[false, 1], [false, 1], [false, 2], [false, 2]]);
+  deck.go(1);
+  assert.equal(deck.current.clean, 0);
+  deck.answer(false);
+  deck.go(0);
+  assert.equal(deck.current.clean, 2);
+  assert.equal(deck.answer(true), true);
   assert.equal(deck.cleared, 1);
   const { tries, clean, done } = deck.current;
-  assert.deepEqual({ tries, clean, done }, { tries: 6, clean: 5, done: true });
+  assert.deepEqual({ tries, clean, done }, { tries: 5, clean: 3, done: true });
 });
 
 test('cardDeck：クリアしたあとも同じカードを続けられる。「自動で次へ」で移るのは、開いてから 3 回できたとき', () => {
@@ -170,9 +176,9 @@ test('cardDeck：クリアしたあとも同じカードを続けられる。「
   assert.equal(deck.cleared, 1);
 });
 
-test('cardDeck：終わったカードをとばして回り、カードを移ると続きの回数は数え直す', () => {
+test('cardDeck：終わったカードをとばして回り、カードを移っても、できた回数は残る', () => {
   const deck = cardDeck(['a', 'b', 'c']);
-  const clear = () => { for (let i = 0; i < 3; i++) deck.answer(true); };
+  const clear = () => { while (!deck.current.done) deck.answer(true); };
   deck.go(1);
   clear();
   assert.ok(deck.next());
@@ -182,7 +188,7 @@ test('cardDeck：終わったカードをとばして回り、カードを移る
   assert.equal(deck.current.id, 'a');
   assert.ok(deck.next());
   assert.equal(deck.current.id, 'c'); // b は終わっている
-  assert.equal(deck.current.row, 0);
+  assert.equal(deck.current.clean, 1);
   clear();
   assert.ok(deck.next());
   clear();
@@ -265,24 +271,39 @@ test('時刻どおりに叩けば、どの型もどのテンポでも必ず「�
   });
 });
 
-test('1 音抜くと「できた」にならない（どの音でも）。次の番には響かない', () => {
+/** この回数まちがえた小節は「できた」にならない（1 小節に 4 回入るカードは、1 回までは外してよい） */
+const tooMany = (card) => (card.bar / card.beats === 4 ? 2 : 1);
+
+test('1 音抜いた回は外れになる（どの音でも）。4 回のうち 1 回だけなら「できた」、2 回ならできない。2 回・1 回のカードは 1 回でもできない', () => {
   each((card, bpm, name) => {
-    beatsOf(card, 1).forEach((_, i, all) => {
-      const { done } = play(card, bpm, { taps: (tempo) => [...all.filter((__, k) => k !== i), ...beatsOf(card, 2)].map(tempo.time) });
-      assert.deepEqual(done, [false, true], `${name} ${i + 1} つめ`);
+    const len = card.onsets.length;
+    const all = beatsOf(card, 1);
+    const without = (...drop) => {
+      const { done, loop } = play(card, bpm, { taps: (tempo) => [...all.filter((_, k) => !drop.includes(k)), ...beatsOf(card, 2)].map(tempo.time) });
+      assert.deepEqual(loop.bars[1].reps.map((r) => r.bad), loop.bars[1].reps.map((_, rep) => drop.some((k) => Math.floor(k / len) === rep)), `${name} ${drop}`);
+      return done;
+    };
+    all.forEach((_, i) => {
+      assert.deepEqual(without(i), [tooMany(card) === 2, true], `${name} ${i + 1} つめ`);
+      if (tooMany(card) === 2) assert.deepEqual(without(i, (i + len) % all.length), [false, true], `${name} ${i + 1} つめを 2 回`);
     });
   });
 });
 
-test('1 音多いと「できた」にならない。細かい型でも、次の番の 1 つめに数えられない', () => {
+test('1 音多い回は外れになる。細かい型でも、次の番の 1 つめに数えられない', () => {
   each((card, bpm, name) => {
     const [a, b = card.beats + card.onsets[0].beat] = card.onsets.map((o) => o.beat);
-    const { done } = play(card, bpm, { taps: (tempo) => [card.bar + (a + b) / 2, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
-    assert.deepEqual(done, [false, true], name);
+    for (const n of span(tooMany(card))) {
+      const more = span(n, 0).map((rep) => card.bar + rep * card.beats + (a + b) / 2);
+      const { done } = play(card, bpm, { taps: (tempo) => [...more, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
+      assert.equal(done[1], true, `${name} ${n} 回 次の番`);
+      // ♩=160 の十六分では、余分な 1 音が後ろの音の判定へ響き（rhythmEngine の決まり）、となりの回まで外れることがある
+      if (bpm < 160 || n === tooMany(card)) assert.equal(done[0], n < tooMany(card), `${name} ${n} 回`);
+    }
   });
 });
 
-test('休符で叩くと「できた」にならない', () => {
+test('休符で毎回叩くと「できた」にならない', () => {
   for (const cell of CELLS.filter((c) => c.rest && cardOf(c.id))) {
     let pos = 0;
     let rest = 0;
@@ -292,7 +313,7 @@ test('休符で叩くと「できた」にならない', () => {
     }
     const card = cardOf(cell.id);
     for (const bpm of TEMPOS) {
-      const { done } = play(card, bpm, { taps: (tempo) => [card.bar + rest, ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
+      const { done } = play(card, bpm, { taps: (tempo) => [...span(card.bar / card.beats, 0).map((rep) => card.bar + rep * card.beats + rest), ...beatsOf(card, 1), ...beatsOf(card, 2)].map(tempo.time) });
       assert.deepEqual(done, [false, true], `${cell.id} ♩=${bpm}`);
     }
   }
@@ -447,6 +468,13 @@ const clears = (id, { bpm = 100, late, sd, seed, base = 0, demo = false }) => {
   return done.slice(0, 10).filter(Boolean).length >= 3;
 };
 
+test('ふつうの手のばらつき（45 ミリ秒）・遅れ 40 ミリ秒でも、♩=100 の細かい型を 10 小節以内にクリアできる（20 回のうち 16 回以上）', () => {
+  for (const id of ['s4', 'eds', 't3', 'e2']) for (const demo of [false, true]) {
+    const n = span(20).filter((seed) => clears(id, { late: 0.04, sd: 0.045, seed, demo })).length;
+    assert.ok(n >= 16, `${id} お手本${demo ? 'あり' : 'なし'} ${n} 回`);
+  }
+});
+
 test('音が 180・250 ミリ秒遅れて聞こえても、遅れが分かっていれば、ばらつき 30 ミリ秒でクリアできる', () => {
   for (const id of ['q', 'e2', 're', 's4', 't3']) for (const late of [0.18, 0.25]) for (const demo of [false, true]) for (const seed of span(5)) {
     assert.ok(clears(id, { late, base: late, sd: 0.03, seed, demo }), `${id} ${late} お手本${demo ? 'あり' : 'なし'} 種${seed}`);
@@ -479,11 +507,13 @@ test('遅れを引いても、まちがいは「できた」にならない', ()
     're を表で': ['re', [0]],
     'tr1 を 3 つとも': ['tr1', [0, 1 / 3, 2 / 3]],
     'ess のつもりで sse': ['ess', [0, 0.25, 0.5]],
+    'e2 を頭だけ': ['e2', [0]],
   };
-  for (const [name, [id, at]] of Object.entries(wrong)) for (const late of [0, 0.05, -0.05]) for (const seed of [1, 2, 3]) for (const demo of [false, true]) {
+  // [遅れ, はじめから分かっている分]
+  for (const [name, [id, at]] of Object.entries(wrong)) for (const [late, base] of [[0, 0], [0.05, 0], [-0.05, 0], [0.18, 0.18]]) for (const seed of [1, 2, 3]) for (const demo of [false, true]) {
     const mine = demo ? span(12, 2, 2) : span(12);
     const beats = mine.flatMap((b) => [0, 1, 2, 3].flatMap((k) => at.map((x) => b * 4 + k + x)));
-    const { done } = play(cardOf(id), 80, { listen: () => demo, bars: mine.at(-1) + 1, taps: human(beats, late, seed) });
+    const { done } = play(cardOf(id), 80, { base, listen: () => demo, bars: mine.at(-1) + 1, taps: human(beats, late, seed) });
     assert.ok(done.length >= 12, name);
     assert.ok(done.slice(0, 12).every((ok) => !ok), `${name} ${late} 種${seed} ${done}`);
   }

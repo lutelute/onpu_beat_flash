@@ -64,14 +64,13 @@ export function weakCells(stats, usable = () => true, max = 8) {
     .slice(0, max).map(([id]) => id);
 }
 
-/** 1 枚ずつ、need 回続けてできたらクリア。できるまで何度でも。終わっていないカードを順に回す */
+/** 1 枚ずつ、合わせて need 回できたらクリア（できなくても減らず、開き直しても残る）。できるまで何度でも。終わっていないカードを順に回す */
 export function cardDeck(ids, need = 3) {
   // here = このカードを開いてから、できた回数
-  const cards = ids.map((id) => ({ id, row: 0, here: 0, tries: 0, clean: 0, done: false }));
+  const cards = ids.map((id) => ({ id, here: 0, tries: 0, clean: 0, done: false }));
   let at = 0;
   const go = (i) => {
     at = i;
-    cards[at].row = 0;
     cards[at].here = 0;
   };
   return {
@@ -85,12 +84,11 @@ export function cardDeck(ids, need = 3) {
     answer(ok) {
       const c = cards[at];
       c.tries++;
-      c.row = ok ? c.row + 1 : 0;
       if (ok) {
         c.clean++;
         c.here++;
       }
-      if (c.done || c.row < need) return false;
+      if (c.done || c.clean < need) return false;
       c.done = true;
       return true;
     },

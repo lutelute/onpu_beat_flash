@@ -18,7 +18,7 @@ import { tempoText } from '../ui/tempoDial.js';
 import { phase, rateCell, resultScreen } from './common.js';
 import { AHEAD, BPM, GRADE_COLOR, GRADE_LABEL } from './tapCommon.js';
 
-const NEED = 3; // 続けてこの回数できたら、次のカードへ
+const NEED = 3; // 合わせてこの回数できたら、クリア
 const SLOW_AFTER = 3; // 続けてこの回数できなかったら、ゆっくりにするようすすめる
 
 const scoreOf = (box, card) => renderRhythm(box, { beats: card.beats, measures: [card.notes], barline: card.barline }, 1, { card: true });
@@ -156,7 +156,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     if (late) return `全体に約 ${late} ミリ秒遅れています。イヤホンなら「タイミングの調整」で直せます`;
     if (waiting) return 'クリア！';
     if (deck.current.done) return 'クリア！ 続けても、次へ進んでもよい';
-    return `${NEED}回続けてできたらクリア`;
+    return `合わせて${NEED}回できたらクリア`;
   }
   function draw() {
     const { cards, at, cleared, current } = deck;
@@ -169,8 +169,8 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     });
     const text = noteText();
     if (note.textContent !== text) note.textContent = text;
-    stars.setAttribute('aria-label', `続けて${current.row}回`);
-    [...stars.children].forEach((s, i) => s.classList.toggle('on', i < current.row));
+    stars.setAttribute('aria-label', `${NEED}回のうち${Math.min(NEED, current.clean)}回できた`);
+    [...stars.children].forEach((s, i) => s.classList.toggle('on', i < current.clean));
     nextBtn.disabled = cards.length < 2 && !current.done; // 1 枚だけでも、クリアしたら結果へ進める
     nextBtn.classList.toggle('primary', current.done);
     nextBtn.setAttribute('aria-label', current.done && cleared === cards.length ? '次へ（結果を見る）' : '次へ（次のカード）');
@@ -206,7 +206,6 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
   }
   function start(kind) {
     const tempo = makeTempo(bpm, clock() + 0.25);
-    deck.current.row = 0;
     readDelay();
     live = { kind, tempo, loop: makeDrillLoop({ card, kind, listen: () => listen, tempo, lag, base }), cues: [], marks: new Map(), shown: '' };
     const me = live;
@@ -286,7 +285,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     if (cleared || move) {
       if (globalSettings().sound) sfx('ok');
       showPop('クリア！', COLOR.ok);
-    } else if (ok) showPop(deck.current.done ? 'できた！' : `できた！ あと${NEED - deck.current.row}回`, COLOR.ok);
+    } else if (ok) showPop(deck.current.done ? 'できた！' : `できた！ あと${NEED - deck.current.clean}回`, COLOR.ok);
     else showPop(fails >= SLOW_AFTER && bpm > BPM.min ? 'テンポを下げてみましょう' : 'もう一度', COLOR.warn);
     if (move) {
       stop();
@@ -323,7 +322,7 @@ export async function rhythmCards({ root, life, sets, ms, back, mean = null, kno
     resultScreen({
       root, L: life.child(), pass,
       title: pass ? 'ぜんぶクリア！' : 'カード練習の結果',
-      sub: `${deck.cards.length}枚のうち ${deck.cleared}枚を、${NEED}回続けて叩けました・${tempoText(...tempos)}`,
+      sub: `${deck.cards.length}枚のうち ${deck.cleared}枚をクリア（合わせて${NEED}回できたらクリア）・${tempoText(...tempos)}`,
       tiles: [['クリア', `${deck.cleared}枚`, deck.cleared ? 'ok' : ''], ['あと', `${rest.length}枚`, rest.length ? '' : 'dim'], ['叩いた小節', `${tried.reduce((s, c) => s + c.tries, 0)}`, 'dim']],
       primary: pass ? ['もどる', back] : again(`残りの ${rest.length}枚を練習`, rest),
       secondary: pass ? [again('もう一度', set.ids)] : [['もどる', back]],
