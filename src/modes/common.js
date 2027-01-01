@@ -286,7 +286,7 @@ export function resultScreen(options) {
   // 復習から戻ったときも、新しい画面の寿命で再生用のタイマーを管理する。
   const details = body.filter(Boolean).map(item => typeof item === 'function' ? item(L) : item);
   const extra = line.filter(Boolean);
-  root.replaceChildren(
+  root.replaceChildren(...[
     h('section', { class: `card result${pass ? ' pass' : ''}` },
       h('div', { class: 'result-hero' },
         pass ? h('div', { html: medalSVG() }) : null,
@@ -303,7 +303,7 @@ export function resultScreen(options) {
       secondary.length ? h('div', { class: 'row' }, secondary.filter(Boolean).map(([label, fn]) => h('button', { class: 'btn', onclick: go(fn) }, label))) : null),
     details.length ? h('section', { class: 'card result-details' }, ...details) : null,
     h('div', { class: 'result-foot' }, foot.filter(Boolean)),
-  );
+  ].filter(Boolean));
   if ((pass || grown.up) && !options.returning) confetti();
   L.on(window, 'keydown', (e) => {
     if (e.key === 'Enter' && !onControl(e) && !e.repeat) {

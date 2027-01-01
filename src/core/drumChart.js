@@ -468,6 +468,8 @@ function weigh({ notes, length }) {
   }
   return 0.6 * (hits.length / length) + 0.5 * (most / 4) + 0.35 * (turns / length) + 1.2 * (fine / hits.length);
 }
+// やさしいは、どの曲も音が少なくて差が小さい。曲を選ぶ手がかりになるよう、全曲を並べて 1〜4 に分けた境目で付ける
+const EASY_STAR = [1.35, 1.75, 1.93];
 const starCache = new WeakMap();
 /** 4 つの難しさの星。段が上がるほど、必ず大きいか同じ */
 function starsOf(song, part) {
@@ -478,8 +480,8 @@ function starsOf(song, part) {
     const out = {};
     let floor = 1;
     for (const L of Object.keys(DRUM_LEVELS)) {
-      let n = Math.max(floor, Math.round(1.1 * weigh(build(song, L, main)) + 0.3));
-      if (L === 'easy') n = Math.min(4, n);
+      const w = weigh(build(song, L, main));
+      let n = L === 'easy' ? 1 + EASY_STAR.filter((x) => w >= x).length : Math.max(floor, Math.round(1.1 * w + 0.3));
       if (L === 'expert') n = Math.max(5, out.easy + 3, n);
       out[L] = floor = Math.min(10, n);
     }

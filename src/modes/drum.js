@@ -26,7 +26,7 @@ import { rhythmCards } from './rhythmCards.js';
 import { readShared } from './share.js';
 import { AHEAD, BPM } from './tapCommon.js';
 
-const RATES = [{ id: 0.6, label: 'ゆっくり' }, { id: 0.8, label: 'すこし\u200bゆっくり' }, { id: 1, label: 'ふつう' }, { id: 1.2, label: 'はやい' }];
+const RATES = [{ id: 0.6, label: '0.6倍' }, { id: 0.8, label: '0.8倍' }, { id: 1, label: 'ふつう' }, { id: 1.2, label: '1.2倍' }];
 const RATE_STEPS = RATES.map(({ id }) => ({ id, label: `${id.toFixed(1)}倍` }));
 const DELAY_STEP = 0.03; // 音の遅れは揺れるので、これより大きく変わったときだけ読み直す（秒）
 

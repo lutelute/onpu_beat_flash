@@ -224,15 +224,16 @@ test('くり返し：弱起のある曲も、つなぎめで拍がずれない�
 });
 
 test('星：段が上がるほど大きいか同じ。やさしいは 1〜4、達人は 5〜10 に散らばる', () => {
-  const seen = { easy: new Set(), expert: new Set() };
+  const seen = { easy: [0, 0, 0, 0, 0], expert: new Set() };
   for (const song of ALL) {
     const n = LEVELS.map((l) => stars(song, l));
     assert.ok(n.every((x, i) => Number.isInteger(x) && x >= 1 && x <= 10 && (!i || x >= n[i - 1])) && n[3] - n[0] >= 3 && n[0] <= 4 && n[3] >= 5, `${song.id} ${n}`);
     assert.equal(charts.get(song).hard.stars, n[2]);
-    seen.easy.add(n[0]);
+    seen.easy[n[0]]++;
     seen.expert.add(n[3]);
   }
-  assert.ok(seen.easy.size >= 3, `やさしい ${[...seen.easy]}`);
+  // 曲を選ぶ手がかりになるように：どの星も 1 割以上、1 つの星に半分より多く集まらない
+  assert.ok(seen.easy.slice(1).every((x) => x >= ALL.length * 0.1 && x <= ALL.length * 0.5), `やさしい ${seen.easy}`);
   assert.ok(seen.expert.size >= 5, `達人 ${[...seen.expert]}`);
 });
 
