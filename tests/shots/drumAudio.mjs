@@ -31,6 +31,48 @@ after(async () => {
 const wide = (page) => page.evaluate(() => [...document.querySelectorAll('button, input, .card, .runbar')].filter((e) => e.getClientRects().length && !e.closest('.sp-shelves'))
   .filter((e) => { const r = e.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1; }).map((e) => `${e.className}`));
 
+test('コマ：何もしないページ・いままでの曲・音源の曲で、コマ落ちと 1 コマの計算の時間をくらべる', { timeout: 200000 }, async (t) => {
+  for (const what of ['何もしない', 'いままでの曲', '音源の曲', '音源の曲（楽譜）', '何もしない']) {
+    const ctx = await browser.createBrowserContext();
+    const page = await ctx.newPage();
+    await page.setViewport({ width: 390, height: 760 });
+    await page.evaluateOnNewDocument((v) => {
+      window.__ONPU_E2E__ = true;
+      if (!localStorage.getItem('onpu-beat-flash.v1')) localStorage.setItem('onpu-beat-flash.v1', v);
+      const raf = window.requestAnimationFrame.bind(window);
+      const c = window.__cost = { n: 0, sum: 0, slow: 0, worst: 0, last: 0 };
+      window.requestAnimationFrame = (fn) => raf((at) => {
+        const t0 = performance.now();
+        fn(at);
+        if (!window.__counting) return;
+        const d = performance.now() - t0;
+        if (c.last && at - c.last > 34) c.slow++;
+        Object.assign(c, { n: c.n + 1, sum: c.sum + d, worst: Math.max(c.worst, d), last: at });
+      });
+    }, JSON.stringify({ v: 1, gen: { drum: { level: 'expert' } }, mode: { drum: { song: 'korobeiniki', view: what.includes('楽譜') ? 'score' : 'lane' } } }));
+    if (what === '何もしない') {
+      await page.goto(`${BASE}favicon-32.png`);
+      await page.evaluate(() => { const loop = () => requestAnimationFrame(loop); requestAnimationFrame(loop); });
+    } else {
+      await page.goto(`${BASE}#/game/drum`);
+      await page.waitForSelector('.song-own input[type=file]');
+      if (what.startsWith('音源')) {
+        await (await page.$('.song-own input[type=file]')).uploadFile(SONG);
+        await page.waitForSelector('.beatfix-open', { timeout: 60000 });
+      }
+      await page.$eval('.actions .btn.primary', (e) => e.click());
+      await page.waitForFunction(() => window.__drum?.game);
+    }
+    const c = await page.evaluate(() => new Promise((done) => {
+      setTimeout(() => { window.__counting = true; }, 1500);
+      const id = setInterval(() => { const d = window.__drum; if (d) for (const n of d.game.singles) if (!n.judged && n.t <= d.now() + 0.008) d.press(n.item.kind); }, 8);
+      setTimeout(() => { clearInterval(id); done(window.__cost); }, 11500);
+    }));
+    t.diagnostic(`${what}：10 秒で ${c.n} コマ、34 ミリ秒より遅いコマ ${c.slow}、1 コマの計算 平均 ${(c.sum / c.n).toFixed(2)}・最大 ${c.worst.toFixed(1)} ミリ秒`);
+    await ctx.close();
+  }
+});
+
 for (const [name, width, height, theme] of [['phone', 390, 760, 'light'], ['pc', 1280, 800, 'light'], ['phone-dark', 390, 760, 'dark'], ['land', 844, 390, 'dark']]) {
   test(name, { timeout: 120000 }, async (t) => {
     const ctx = await browser.createBrowserContext();
