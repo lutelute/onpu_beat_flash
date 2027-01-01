@@ -93,7 +93,7 @@ function layout(song, line) {
   const sec = clockOf(song.tempos);
   // 弱起のある曲は、前の回の最後の小節に次の回の弱起を重ねる。空きが足りなければ、そのまま（弱起の小節の休みが 1 小節のあき）
   const lineEnd = Math.max(...line.map(([b, d]) => b + d));
-  const overlap = up > 0 && barAt.length > 3 && song.tempos.length < 2 && Math.abs(total - barAt.at(-2) - barAt[1]) < EPS && total - lineEnd >= up - EPS;
+  const overlap = up > 0 && !song.score && barAt.length > 3 && song.tempos.length < 2 && Math.abs(total - barAt.at(-2) - barAt[1]) < EPS && total - lineEnd >= up - EPS;
   const stride = overlap ? barAt.at(-2) : total;
   const rounds = song.own ? 1 : Math.max(1, Math.ceil((MIN_SEC - 1) / sec(stride)));
   // くり返しは、曲の終わりの時刻にそのままつなぐ（途中でテンポの変わる曲も、2 回めははじめのテンポから）
@@ -471,7 +471,7 @@ function build(song, L, part) {
   music.sort((a, b) => a.s - b.s);
   return {
     notes, measures: bars.map(({ b, len }) => ({ b: Math.round(b), len: Math.round(len) })), bars: bars.map((x) => at(x.b)), beats: beats.map((x) => at(x.g)), perBar: lay.perBar, rounds,
-    length: (rounds - 1) * lay.sec(stride) + lay.sec(lay.barAt.at(-1)), bpm: song.tempos[0]?.[1] ?? 120, music,
+    length: (rounds - 1) * lay.sec(stride) + lay.sec(lay.barAt.at(-1)), bpm: song.pace ?? song.tempos[0]?.[1] ?? 120, music,
     feel, phrases: phrases.map(({ b, heat }) => ({ b, s: at(b), heat })),
   };
 }

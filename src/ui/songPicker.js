@@ -4,8 +4,8 @@ import { h, onControl } from './dom.js';
 import { ensureAudio } from '../render/audio.js';
 import { playTimeline } from '../render/songPlayer.js';
 import { SHELVES, SORTS, findSongs, previewOf } from '../core/songSearch.js';
-import { CLEARED, FULL_COMBO, doneKey } from '../core/drumRun.js';
-import { stars } from '../core/drumChart.js';
+import { CLEARED, FULL_COMBO, doneKey, recordId } from '../core/drumRun.js';
+import { FULL_NOTE } from '../core/scoreSong.js';
 import { getRecord, getSettings, saveSettings } from '../core/store.js';
 import { songTools } from '../modes/battleSong.js';
 
@@ -38,7 +38,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
     const star = h('span', { class: 'sr-star' }, '★–');
     const mark = h('span', { class: 'sr-mark' });
     const pick = h('button', { type: 'button', class: 'sr-pick', onclick: () => choose(x.id) },
-      h('span', { class: 'sr-text' }, h('b', {}, x.title), h('small', {}, x.by)), mark, star);
+      h('span', { class: 'sr-text' }, h('b', {}, x.title), h('small', {}, x.full ? h('span', { class: 'sr-full', title: FULL_NOTE[x.full] }, '全パート') : null, x.by)), mark, star);
     const heart = h('button', { type: 'button', class: 'sr-btn sr-fav', onclick: () => {
       const list = favs();
       saveSettings('mode', 'drumFav', { ids: list.includes(x.id) ? list.filter((id) => id !== x.id) : [...list, x.id] });
@@ -60,10 +60,11 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
     r.heart.setAttribute('aria-pressed', String(on));
     r.heart.setAttribute('aria-label', `${r.x.title}をお気に入りに${on ? '入れている' : '入れる'}`);
     const going = player?.id === id;
-    r.play.textContent = going ? '■' : '▶';
-    r.play.setAttribute('aria-label', going ? '試し聞きを止める' : `${r.x.title}を試し聞き`);
+    const waiting = going && player.wait;
+    r.play.textContent = waiting ? '…' : going ? '■' : '▶';
+    r.play.setAttribute('aria-label', waiting ? '試し聞きを読み込み中。押すと止めます' : going ? '試し聞きを止める' : `${r.x.title}を試し聞き`);
     r.play.classList.toggle('on', going);
-    const done = MARK[getRecord(doneKey(id, level))] ?? '';
+    const done = MARK[getRecord(doneKey(recordId(r.x), level))] ?? '';
     r.mark.textContent = done;
     r.mark.dataset.done = done ? (done === 'クリア' ? 'clear' : 'full') : '';
     const n = known.get(id);
@@ -98,7 +99,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
         const until = performance.now() + 8;
         for (let next = id; next && performance.now() < until; next = wanted.values().next().value) {
           wanted.delete(next);
-          if (shelf.has(next)) known.set(next, stars(shelf.song(next), level));
+          if (shelf.has(next)) known.set(next, shelf.stars(next, level));
           paint(next);
         }
         if (view.sort === 'stars') {
@@ -130,8 +131,14 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
     } };
     player = me;
     paint(id);
-    Promise.resolve(band(song)).catch(() => null).then((x) => {
+    // 全パートの曲は、読み込むものが多い。待っているあいだは「…」
+    me.wait = !!song.cover;
+    paint(id);
+    Promise.resolve(band(song, () => !over && L.alive)).catch(() => null).then((x) => {
       if (over || !L.alive) return;
+      me.wait = false;
+      paint(id);
+      if (!x && song.cover) return done();
       playing = x ? playTimeline(x.events, L, done, x.play) : playTimeline(previewOf(song), L, done);
     });
   }
@@ -189,7 +196,7 @@ export function openSongPicker({ life, shelf, level, current, onPick, onClose, b
     }
     shown = findSongs(all, { ...view, query: search.value, favs: favs(), starsOf: (id) => known.get(id) ?? null });
     list.replaceChildren(...shown.map((x) => rowOf(x).el));
-    total.replaceChildren('クリアした曲 ', h('b', {}, String(all.filter((x) => getRecord(doneKey(x.id, level))).length)), ` / ${all.length}`);
+    total.replaceChildren('クリアした曲 ', h('b', {}, String(all.filter((x) => getRecord(doneKey(recordId(x), level))).length)), ` / ${all.length}`);
     any.disabled = !shown.length;
     say();
     if (top) scroll.scrollTop = 0;

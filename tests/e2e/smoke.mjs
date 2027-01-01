@@ -1176,6 +1176,7 @@ await scenario('オフライン版（1 枚の HTML）：保存できないブラ
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   await p.evaluateOnNewDocument(() => {
+    window.__ONPU_E2E__ = true;
     delete Navigator.prototype.serviceWorker;
     window.__inputs = new Map([['a', { id: 'a', name: 'BLE 鍵盤' }]]);
     window.midiweb = { bluetoothMIDIAvailable: true, openBluetoothMIDI: () => true };
@@ -1212,6 +1213,8 @@ await scenario('オフライン版（1 枚の HTML）：保存できないブラ
   await p.click('a.gamecard[href="#/game/drum"]');
   await (await p.waitForSelector('.songpick-open', { timeout: 10000 })).click();
   await p.waitForSelector('.songrow[data-song="donau"]', { timeout: 5000 });
+  // 全パートの曲は、ここでは前の短い形のまま。足した曲は出ない
+  expect(!(await p.$('.sr-full')) && !(await p.$('.songrow[data-song="stars"]')), 'オフライン版に、全パートの曲が出る');
   await p.type('.sp-search', 'ドナウ');
   await p.click('.songrow[data-song="donau"] .sr-pick');
   await p.waitForFunction(() => document.querySelector('.song-title')?.textContent.includes('ドナウ') && !document.querySelector('.songpick'), { timeout: 5000 });
@@ -1219,6 +1222,8 @@ await scenario('オフライン版（1 枚の HTML）：保存できないブラ
   expect(!!(await p.$('[data-fk="music"]')) && !(await p.$('[data-fk="tone"]')), 'オフライン版に「曲の音」が出る');
   await p.click('.actions.sticky .btn.primary');
   await p.waitForSelector('.drum-lane canvas', { timeout: 5000 });
+  const short = await p.evaluate(() => ({ old: !!window.__drum.tune.chords && !window.__drum.tune.score, tone: window.__drum.tone, n: window.__drum.chart.notes.length }));
+  expect(short.old && short.tone === 'piano' && short.n > 20, `前の短い形で始まらない ${JSON.stringify(short)}`);
   await p.keyboard.press('Escape');
   await sleep(2000); // アカウントの部品が動き出すまで
   const local = others.filter((u) => !u.startsWith('https://'));
@@ -1974,7 +1979,7 @@ await scenario('太鼓ビート（バンドの音）：楽器が読めない・�
 await scenario('太鼓ビート（バンドの音）：感じ 10 種の音を書き出すと、割れず、旋律が埋もれず、いままでと同じくらいの大きさ', async () => {
   await openDrum(drumStore(), false);
   const bad = [];
-  for (const id of ['radetzky', 'chairo', 'furusato', 'barcarolle', 'yuyake', 'muramatsuri', 'korobeiniki', 'morobito', 'habanera', 'elise']) {
+  for (const id of ['toysoldier', 'chairo', 'furusato', 'biwako', 'yuyake', 'muramatsuri', 'korobeiniki', 'morobito', 'cielito', 'donau-sazanami']) {
     const r = await page.evaluate((x) => window.__checkBand(x, 20), id);
     const line = `${r.feel} ${id}：最大 ${r.peak.toFixed(2)}、全体 ${r.all}dB、旋律 ${r.main}dB、伴奏 ${r.back}dB（旋律−伴奏 ${(r.main - r.back).toFixed(1)}）、いままで ${r.old}dB（差 ${(r.all - r.old).toFixed(1)}）`;
     console.log(`    ${line}`);
@@ -1982,6 +1987,76 @@ await scenario('太鼓ビート（バンドの音）：感じ 10 種の音を書
   }
   expect(!bad.length, bad.join('\n'));
 }, 480);
+
+// ---- 太鼓ビート：全パートの曲 ----
+for (const [view, how, song, n] of [['lane', '流れる丸', 'farandole', 4], ['score', '楽譜', 'toreador', 2]]) {
+  await scenario(`太鼓ビート（全パート）：${how}で、途中で一時停止して続けても最後まで遊べ、前の記録と別に残る`, async () => {
+    const store = drumStore({ view, song });
+    store.records = { [`drum|${song}|easy|1.2`]: 999999, [`drumdone|${song}|easy`]: 2 };
+    await openDrum(store, false);
+    expect(((await text('.song-full')) ?? '').includes('もとの楽譜の全部のパートが入っています'), `印の説明が無い ${await text('.song-full')}`);
+    expect(((await text('main')) ?? '').includes('まだ記録なし'), '前の短い形の自己ベストが出ている');
+    await runDrum();
+    const r = await page.evaluate(() => ({ tone: window.__drum.tone, insts: new Set(window.__drum.tune.score.notes.map((x) => x.inst)).size, bytes: window.__cutBytes() }));
+    expect(r.tone === 'band' && r.insts === n && r.bytes > 1e5 && r.bytes <= 60e6, `全パートで鳴っていない ${JSON.stringify(r)}`);
+    await drumBot();
+    await page.waitForFunction(() => window.__drum.game.score().judged >= 12, { timeout: 30000 });
+    await page.keyboard.press('Escape');
+    expect(await drumPaused(), 'Esc で止まらない');
+    const at = await page.evaluate(() => window.__drum.heard());
+    await sleep(1500);
+    expect((await page.evaluate(() => window.__drum.heard())) === at, '止まっているあいだに曲が進む');
+    await page.keyboard.press('Enter');
+    expect(await waitFor(drumGoing, 3000), '続かない');
+    const plan = await page.evaluate(() => window.__drum.plan());
+    expect(plan.from < at && plan.end <= at + 1e-6, `数え ${JSON.stringify(plan)} 止めたところ ${at}`);
+    expect(await drumDone(90000), '曲が終わらない');
+    expect(((await text('.result h2')) ?? '').match(/フルコンボ|クリア/), `見出し ${await text('.result h2')} ${await text('.tiles')}`);
+    const { records } = await drumSaved();
+    expect(records[`drum|${song}+full|easy|1.2`] > 0 && records[`drum|${song}|easy|1.2`] === 999999 && records[`drumdone|${song}+full|easy`] >= 1, `記録 ${JSON.stringify(records)}`);
+  }, 150);
+}
+
+await scenario('太鼓ビート（全パート）：曲のデータが読めないときは、知らせて一覧に戻り、ほかの曲で遊べる。試し聞きでも知らせる', async () => {
+  const ctx = await browser.createBrowserContext();
+  try {
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.setBypassServiceWorker(true);
+    await p.setRequestInterception(true);
+    p.on('request', (r) => (r.url().includes('/scores/') ? r.abort() : r.continue()));
+    await p.evaluateOnNewDocument((k, v) => { window.__ONPU_E2E__ = true; if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, KEY, JSON.stringify(drumStore({ song: 'unmei' })));
+    await p.goto(`${BASE}#/game/drum`, { waitUntil: 'load' });
+    await p.waitForSelector('.songpick-open');
+    expect((await p.$eval('.song-stars', (e) => e.textContent)).startsWith('★'), '読まなくても出るはずの★が無い');
+    await p.click('.actions.sticky .btn.primary');
+    await p.waitForSelector('.songpick .songrow', { timeout: 10000 });
+    await p.waitForSelector('.toast.show', { timeout: 3000 });
+    expect((await p.$eval('.toast.show', (e) => e.textContent)).includes('まだこの端末に入っていません'), '知らせが無い');
+    await p.$eval('.songrow[data-song="carmen"] .sr-play', (e) => e.click());
+    await p.waitForFunction(() => document.querySelector('.songrow[data-song="carmen"] .sr-play').textContent === '▶', { timeout: 8000 });
+    await p.$eval('.songrow[data-song="twinkle"] .sr-pick', (e) => e.click());
+    await p.waitForSelector('.songpick', { hidden: true });
+    await p.click('.actions.sticky .btn.primary');
+    await p.waitForFunction(() => window.__drum?.game, { timeout: 12000 });
+    expect((await p.evaluate(() => window.__drum.tune.id)) === 'twinkle' && !errs.length, `ほかの曲で始まらない ${errs}`);
+  } finally {
+    await ctx.close();
+  }
+});
+
+await scenario('太鼓ビート（全パート）：曲ぜんたいを書き出すと、ほかの曲と同じ大きさで、割れず、旋律が埋もれない', async () => {
+  await openDrum(drumStore(), false);
+  const bad = [];
+  for (const id of ['farandole', 'unmei', 'elise']) {
+    const r = await page.evaluate((x) => window.__measure(x), id);
+    const line = `${id}：全体 ${r.all}dB（中央の値 −21 から）、旋律−伴奏 ${(r.main - r.back).toFixed(1)}、最大 ${r.peak.toFixed(2)}、無音 ${r.quiet.length}`;
+    console.log(`    ${line}`);
+    if (!(Math.abs(r.all + 21) <= 2 && r.main - r.back >= -3 && r.peak <= 0.98 && !r.quiet.length)) bad.push(line);
+  }
+  expect(!bad.length, bad.join('\n'));
+}, 240);
 
 // ---- 太鼓ビート：音源の曲 ----
 /** 書き出した 16 ビットの波形（base64）→ WAV のファイルの中身 */

@@ -14,7 +14,11 @@ export const RANGE = {
   violin: [55, 95], cello: [36, 64], pizz: [36, 86], harp: [36, 96], strings: [36, 88], trumpet: [55, 87], tuba: [28, 52], mutetrumpet: [55, 87],
   horn: [41, 77], brass: [43, 83], sax: [46, 78], oboe: [58, 86], clarinet: [50, 86], piccolo: [74, 102], flute: [60, 96], shakuhachi: [55, 83],
   shamisen: [48, 84], koto: [48, 88],
+  marimba: [48, 96], bassoon: [34, 70], trombone: [34, 74], cbass: [28, 56], trem: [40, 88], strhi: [88, 104], timp: [40, 58], choir: [43, 83], celesta: [60, 105], cembalo: [36, 88], pipeorgan: [36, 96],
 };
+/** 伸ばす楽器（一覧 index.json の hold と同じ。テストで確かめる） */
+export const HOLD = new Set(['accordion', 'violin', 'cello', 'strings', 'trumpet', 'tuba', 'mutetrumpet', 'horn', 'brass', 'sax', 'oboe', 'clarinet', 'piccolo', 'flute', 'shakuhachi',
+  'organ', 'drive', 'synbass', 'square', 'saw', 'pad', 'synstr', 'bassoon', 'trombone', 'cbass', 'trem', 'choir', 'strhi', 'pipeorgan']);
 /** 旋律がいちばん気持ちよく鳴る、平均の高さ */
 export const SWEET = {
   piano: 74, glocken: 88, musicbox: 84, accordion: 67, nylon: 64, violin: 78, cello: 55, strings: 74, trumpet: 71, mutetrumpet: 76, horn: 62, brass: 67,
@@ -31,6 +35,18 @@ export const FIXED = {
   korobeiniki: acc(['violin', 'accordion'], ['steel', 'strum'], ['bass', 'eight'], { mix: 'both', by: 0, perc: 'dance', full: true }),
   furusato: acc(['flute', 'oboe'], ['piano', 'arp'], ['cello', 'long'], { extra: 'harp', full: true }),
   chairo: acc(['mutetrumpet', 'sax'], ['piano', 'comp'], ['upright', 'walk'], { mix: 'both', by: 1, harm: 2, pad: null, perc: 'shuffle', full: true }),
+};
+
+/** 全パートの楽譜が見つからなかったクラシックと行進曲：歌謡曲ふうにせず、弦・木管・ピアノだけで控えめに（行進曲は小太鼓も）。ハモりは付けない */
+const calm = (lead, chord, bass, more) => acc(lead, chord, bass, { harm: 0, ...more });
+export const CLASSIC = {
+  'donau-sazanami': calm(['violin', 'clarinet'], ['piano', 'waltz'], ['cello', 'one']),
+  'spring-mendel': calm(['violin', 'flute'], ['piano', 'arp'], ['cello', 'long']),
+  amaryllis: calm(['flute', 'oboe'], ['piano', 'arp'], ['cello', 'long']),
+  surprise: calm(['violin', 'oboe'], ['pizz', 'block'], ['cello', 'half']),
+  ifudodo: calm(['violin', 'clarinet'], ['piano', 'block'], ['cello', 'half'], { perc: 'snare' }),
+  toysoldier: calm(['flute', 'clarinet'], ['piano', 'block'], ['pizz', 'oom'], { perc: 'snare' }),
+  csikos: calm(['violin', 'clarinet'], ['pizz', 'back'], ['cello', 'one'], { perc: 'snare' }),
 };
 
 /** 感じ（.種類）→ 組み合わせ 2〜3 とおり */
@@ -194,6 +210,11 @@ export const PERC = {
       ...(k % 2 ? [] : [['orch', 'bassdrum', k, k ? 0.32 : 0.4]]), ['orch', 'snare', k, k % 2 ? 0.42 : 0.3], ['orch', 'snare', k + up, 0.24],
       ...(lv > 1 && !tri && k % 2 ? [['orch', 'snare', k + 0.75, 0.24]] : []),
     ]),
+  },
+  // 小太鼓だけ（CLASSIC の行進曲）。はじめの区切りは休み
+  snare: {
+    crash: null, fill: null,
+    beats: ({ len, lv, up }) => (lv ? each(len, (k) => [['orch', 'snare', k, k % 2 ? 0.28 : 0.34], ...(lv > 1 && k % 2 ? [['orch', 'snare', k + up, 0.22]] : [])]) : []),
   },
   waltz: {
     crash: ['kit', 'crash', 0.3], fill: null,

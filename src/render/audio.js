@@ -44,18 +44,19 @@ function makeImpulse(ctx, seconds = 1.8) {
   return buf;
 }
 
-/** 声をまとめるところから先（素の音＋残響 → 音量 → 圧縮 → 出口）を作る */
-function makeChain(ctx, dest) {
+/** 割れを防ぐ丸めの形：0.7 までは素通し */
+export const round07 = (x) => {
+  const ax = Math.abs(x);
+  return Math.sign(x) * (ax <= 0.7 ? ax : 0.7 + 0.3 * Math.tanh((ax - 0.7) / 0.3));
+};
+/** 声をまとめるところから先（素の音＋残響 → 音量 → 圧縮 → 出口）を作る。raw = 丸めを通さない（確かめ用） */
+function makeChain(ctx, dest, raw = false) {
   // 割れを防ぐだけの「丸め」。0.7 までは素通しで、それより大きいところだけなだらかに抑える
   // （DynamicsCompressor は自動で音量を持ち上げ、出だしを抑えてから戻すので、音がふくらんで聞こえる）
   const comp = ctx.createWaveShaper();
   const n = 2048;
   const curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i / (n - 1)) * 2 - 1;
-    const ax = Math.abs(x);
-    curve[i] = Math.sign(x) * (ax <= 0.7 ? ax : 0.7 + 0.3 * Math.tanh((ax - 0.7) / 0.3));
-  }
+  for (let i = 0; i < n; i++) curve[i] = round07((i / (n - 1)) * 2 - 1);
   comp.curve = curve;
   comp.oversample = '2x';
   const vol = ctx.createGain();
@@ -71,7 +72,8 @@ function makeChain(ctx, dest) {
   pre.delayTime.value = 0.018;
   input.connect(dry).connect(vol);
   input.connect(pre).connect(rev).connect(wet).connect(vol);
-  vol.connect(comp).connect(dest);
+  if (raw) vol.connect(dest);
+  else vol.connect(comp).connect(dest);
   return { input, vol, dry, wet: pre }; // dry・wet = 楽器ごとに残響の量を変えるとき（render/band.js）の入り口
 }
 
@@ -291,10 +293,10 @@ export function playEventsAt(events, t0, vel = 0.8) {
   return last;
 }
 
-/** 手元で音を書き出すときの音の処理（残響と割れ止めは、ふだんと同じもの） */
-export function offlinePorts(seconds, sampleRate = 44100) {
+/** 手元で音を書き出すときの音の処理（残響と割れ止めは、ふだんと同じもの。raw なら割れ止めの前まで） */
+export function offlinePorts(seconds, sampleRate = 44100, raw = false) {
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
-  return { ctx, ...makeChain(ctx, ctx.destination) };
+  return { ctx, ...makeChain(ctx, ctx.destination, raw) };
 }
 
 /**
