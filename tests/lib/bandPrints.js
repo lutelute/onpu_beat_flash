@@ -29,4 +29,10 @@ mapleleaf:f9e7edc9 carmen:a80ee02f toreador:7f4a0240 canon:a4c60003 sym40:7fcf11
 radetzky:132fd220 toysoldier:0f7331e6 ifudodo:bb0c2f34 weddingmarch:4e9ade3f washington:58fcf0a4 williamtell:ac63fc18 bridal:b2e02771
 `.trim().split(/\s+/).map((x) => x.split(':')));
 /** 2.12.0 で、和音か編成を直した曲 */
-export const REHARMONIZED = [];
+export const REHARMONIZED = [
+  // 全パートの楽譜が無かったクラシックと行進曲（編成も変えた）
+  'donau-sazanami', 'ifudodo', 'toysoldier', 'amaryllis', 'csikos', 'spring-mendel', 'surprise',
+  // 旋律と和音がぶつかっていた歌
+  'edo-komori', 'kazoeuta', 'jugoya', 'kaminomiko', 'sakura', 'auralee', 'kojo', 'razin', 'gion', 'mori-e', 'umi-no-ko', 'tennen', 'nihonbashi', 'umi-matsubara', 'koinobori', 'kakashi',
+  'sasayaki', 'akaikutsu', 'haru-no-ogawa', 'longago', 'clarinet', 'santalucia', 'kakkou', 'nanatsu', 'gonbe', 'kanariya', 'chugoku-komori', 'tsuki', 'kutsu', 'oshogatsu', 'omakiba',
+];

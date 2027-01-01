@@ -8,7 +8,7 @@
 import { feelOf, layoutOf } from './drumChart.js';
 import { topLine } from './songs.js';
 import {
-  BASS_LOW, BASS_MOVES, BUILTIN, CHORD_BEATS, CHORD_LOW, FIXED, GM_DRUMS, HIT_SEC, HOLD, NAMES, PERC, PLANS, PROGRAMS, RANGE, SWEET, planKey,
+  BASS_LOW, BASS_MOVES, BUILTIN, CHORD_BEATS, CHORD_LOW, CLASSIC, FIXED, GM_DRUMS, HIT_SEC, HOLD, NAMES, PERC, PLANS, PROGRAMS, RANGE, SWEET, planKey,
 } from './arrangeKit.js';
 
 export const MAX_VOICES = 28; // 同時に鳴らす音
@@ -56,6 +56,7 @@ export function previewBand(events, sec = 8) {
 /** 使う組み合わせ */
 export function planOf(song) {
   if (FIXED[song.id]) return FIXED[song.id];
+  if (CLASSIC[song.id]) return CLASSIC[song.id];
   const list = PLANS[planKey({ feel: feelOf(song), genre: song.genre })];
   const plan = list[hash(song.id) % list.length];
   return song.genre === 'X' && song.tempos[0][1] >= 100 && plan.perc ? { ...plan, sleigh: true } : plan;
@@ -319,7 +320,8 @@ function playBand(A) {
         const head = !i || Math.abs(c.b - bar.b - x) < EPS;
         const v = voicing(c, 55, 3);
         const root = near(c.root, chordInst === 'koto' ? 48 : chordInst === 'nylon' ? 40 : 36);
-        const p = head ? root : i === 1 && root + 12 < v[0] ? root + 12 : [v[0], v[1], v[2], v[1]][(i + 2) % 4];
+        const top = v[2] ?? v[0] + 12; // 根音と五度だけの和音
+        const p = head ? root : i === 1 && root + 12 < v[0] ? root + 12 : [v[0], v[1], top, v[1]][(i + 2) % 4];
         A.note(chordInst, bar.b + x, hold(bar.b + x, Math.min(3, bar.len - x), c), p, (head ? 0.55 : 0.42 + 0.01 * (i % 6)) * grow, 'chord');
       }
     } else if (beat === 'fifth') {

@@ -37,6 +37,18 @@ export const FIXED = {
   chairo: acc(['mutetrumpet', 'sax'], ['piano', 'comp'], ['upright', 'walk'], { mix: 'both', by: 1, harm: 2, pad: null, perc: 'shuffle', full: true }),
 };
 
+/** 全パートの楽譜が見つからなかったクラシックと行進曲：歌謡曲ふうにせず、弦・木管・ピアノだけで控えめに（行進曲は小太鼓も）。ハモりは付けない */
+const calm = (lead, chord, bass, more) => acc(lead, chord, bass, { harm: 0, ...more });
+export const CLASSIC = {
+  'donau-sazanami': calm(['violin', 'clarinet'], ['piano', 'waltz'], ['cello', 'one']),
+  'spring-mendel': calm(['violin', 'flute'], ['piano', 'arp'], ['cello', 'long']),
+  amaryllis: calm(['flute', 'oboe'], ['piano', 'arp'], ['cello', 'long']),
+  surprise: calm(['violin', 'oboe'], ['pizz', 'block'], ['cello', 'half']),
+  ifudodo: calm(['violin', 'clarinet'], ['piano', 'block'], ['cello', 'half'], { perc: 'snare' }),
+  toysoldier: calm(['flute', 'clarinet'], ['piano', 'block'], ['pizz', 'oom'], { perc: 'snare' }),
+  csikos: calm(['violin', 'clarinet'], ['pizz', 'back'], ['cello', 'one'], { perc: 'snare' }),
+};
+
 /** 感じ（.種類）→ 組み合わせ 2〜3 とおり */
 export const PLANS = {
   march: [
@@ -198,6 +210,11 @@ export const PERC = {
       ...(k % 2 ? [] : [['orch', 'bassdrum', k, k ? 0.32 : 0.4]]), ['orch', 'snare', k, k % 2 ? 0.42 : 0.3], ['orch', 'snare', k + up, 0.24],
       ...(lv > 1 && !tri && k % 2 ? [['orch', 'snare', k + 0.75, 0.24]] : []),
     ]),
+  },
+  // 小太鼓だけ（CLASSIC の行進曲）。はじめの区切りは休み
+  snare: {
+    crash: null, fill: null,
+    beats: ({ len, lv, up }) => (lv ? each(len, (k) => [['orch', 'snare', k, k % 2 ? 0.28 : 0.34], ...(lv > 1 && k % 2 ? [['orch', 'snare', k + up, 0.22]] : [])]) : []),
   },
   waltz: {
     crash: ['kit', 'crash', 0.3], fill: null,
