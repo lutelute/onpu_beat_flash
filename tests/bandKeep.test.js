@@ -13,10 +13,12 @@ import { mixOf } from '../src/core/bandMix.js';
 import { PRINTS, REHARMONIZED } from './lib/bandPrints.js';
 
 const INDEX = JSON.parse(readFileSync(new URL('../public/sounds/index.json', import.meta.url), 'utf8'));
+/** 小数 6 桁に丸める：累乗などの最後の桁は、機械（Mac と Linux）で違うため */
+const round = (k, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
 const print = (song) => {
   const chart = drumChart(song);
   const events = arrange(song, chart);
-  return createHash('sha256').update(JSON.stringify([events, mixOf(events, INDEX, chart.music)])).digest('hex').slice(0, 8);
+  return createHash('sha256').update(JSON.stringify([events, mixOf(events, INDEX, chart.music)], round)).digest('hex').slice(0, 8);
 };
 
 test('和音を直した曲のほかは、編曲も音量も 2.11.0 と 1 つも変わらない', () => {

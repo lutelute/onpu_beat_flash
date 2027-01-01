@@ -1,32 +1,32 @@
-// 2.11.0 の、歌謡曲ふうのバンドの編曲の指紋（tests/bandKeep.test.js）。曲の番号:sha256 の頭 8 文字。わざと変えるのでなければ、書き替えない
+// 2.11.0 の、歌謡曲ふうのバンドの編曲の指紋（tests/bandKeep.test.js）。曲の番号:sha256 の頭 8 文字（数は小数 6 桁に丸めてから）。わざと変えるのでなければ、書き替えない
 export const PRINTS = Object.fromEntries(`
-twinkle:6ba2e726 mary:0c9d9d50 frog:42d2a7cd joy:80952145 butterfly:c8cce51b london:77bd6e78 jingle:0c5610cb minuet:df139de5 nacht:1f9575cf furusato:37315c28
-haru-ga-kita:4aaac048 haru-no-ogawa:55dda940 oborozukiyo:0d7c8cae momiji:75ed66bb momotaro:575deb71 urashima:7e96a839 kintaro:34bb40c6 hanasaka:512e5bde issun:3e86f5b0
-ushiwaka:934223e8 usagi-kame:7e097ebf chatsumi:0beb86c8 muramatsuri:d3bb8238 mushi:f2c49fee umi-no-ko:aa97929c fujisan:5619fd8b koinobori-iraka:90b24372
-koinobori:4ce72219 katatsumuri:470550e9 yuki:80717932 hato:2d0a4350 kouma:453f0a19 kakashi:1e376d44 tsuki:4e38010c tako:5eba242d kajiya:03eff3b6 kisha:cbd5e459
-fuyugeshiki:ce2deca2 fuyu-no-yoru:43f78d14 umi-matsubara:1fc7045c oshogatsu:efaf42e0 kojo:5b9092fa hana:44ef095d hakone:13e60fae yuyake:83d86740 yurikago:c9bd5211
-dokokade:538b3eb9 nanatsu:0a70dc5b akaikutsu:b8f55e03 aoime:3d8e2cfe jugoya:6c9d2c35 akatombo:13e0ec01 konomichi:36c52ca4 pechka:007aa25c machiboke:a5f84e71
-shabondama:dde84e54 teruteru:575f8e21 shojoji:fe476016 amefuri-otsuki:d8be0a44 amefuri:14496f67 seikurabe:bc0959e2 katatataki:0b9e0332 usagi-dance:4f143796
-koganemushi:6805c25e anomachi:9b796489 sunayama:102300dd mari:dbac888a gondola:49677e7b katyusha-uta:d6739fed kutsu:aa494a8e shikararete:3dfc5887
-hamachidori:c28e9246 haruyo:e18e513e suzume:b19007dd hamabe:0ddc8d58 kanariya:47478ce8 akaitori:1132e2e7 donguri:eb78a67b tonbi:2aa607e6 soshunfu:b5c5ef88
-yoimachi:77e3ce23 sabaku:cb39bce8 natsuwakinu:3fdbf894 tetsudo:974ed298 minato:236500e7 ichigatsu:38bb8234 omocha:dd6b5282 tennen:5a229d42 biwako:e74a6cc6
-gion:b9c1f465 aogeba:76af4185 hotaru:67a59f9f hanyu:e6e98f85 chigusa:476f1237 ryoshu:96c15479 haika:6c40d641 fuyuseiza:5c46d5f1 kokyo-sora:c584d3f4
-tokyobushi:f45071bd sakura:622b5699 usagi:3cf6aa41 hiraita:94e691d7 kagome:e8707d57 toryanse:46100e6c zuizui:850d2ceb hotarukoi:714f6b7d antagata:15344126
-edo-komori:96e50cb7 itsuki:eb125f73 chugoku-komori:2f873872 kazoeuta:b4029a88 nihonbashi:8084c4e7 musunde:c6a93029 bunbun:57bc92fd kogitsune:4d617638
-ongakuka:f44be57e kakkou:cc86b150 gonbe:0f95ca97 alps:dbaa31ac furudokei:e98a5cb2 clarinet:d12ea575 senro:83f67929 makiba-donald:7a91fe23 neko:6f3a9c51
-auralee:0d615ed3 camptown:66159a0d susanna:11c8cf63 swanee:a127243a kentucky:d12f943e blackjoe:5940b63e jeanie:a7950d39 yumeji:cc267448 chairo:f28a13b6
-bonnie:d811a7b4 annie:3a9db1bb lochlomond:1a7f16db londonderry:0b24f963 greensleeves:b1d58d5c scarborough:0aafd2c0 amazing:946961f3 range:ad683a22
-clementine:66fa8b42 saints:5c8ce915 johnny:b4e3fa9a turkey:20ba3c52 michael:5a4e0e50 maggie:e7f268ed longago:6ce11f93 sasayaki:8cf4b0f4 alohaoe:1493f66e
-cucaracha:f675416b cielito:f3489139 paloma:f592291e santalucia:9e227092 osolemio:eec380b4 funiculi:3dc558c8 sorrento:f1a2fc03 troika:372fe839 isshukan:fcc7bebb
-korobeiniki:fc9add31 kalinka:5943386a razin:3549ea11 volga:aea0c376 sarafan:92908a2f omakiba:4833db4f mori-e:e9a44d26 vreneli:deda5d12 moero:9ea14818
-lorelei:d8b4d877 arirang:2f7bbadd toraji:3dd7dc74 rasa:1bcaa2dc kiyoshi:03249e96 morobito:3026507a hiiragi:73c61cdf omedeto:fc4c2893 mominoki:2f5e6d1f
-kaminomiko:fbc94210 arano:667773d8 makibito:55c2c142 unmei:f04de579 elise:54c43443 turk-beethoven:209a08c4 pathetique:a54c7582 spring:f6062e6c gaisen:67060c28
-kanpai:42c2ba93 onnagokoro:8b469c96 habanera:53281a15 farandole:b8a304a8 ieji:caae63fc morning:c823a7a1 donau:fb133c4b donau-sazanami:a29e0e47
-gymnopedie:f72509f1 jeteveux:c374af40 jupiter:f9d86133 salut:ca6b9eca wakare:04c9dc7e yume3:2a83b318 farmer:59195adc spring-mendel:12f9f06d masu:222e00ec
-nobara:ac55ee9c serenade:190ce449 bodaiju:fdf09b0b nobara-werner:d90be0e6 brahms-komori:41d19661 shuyo:379ed78d amaryllis:083fa5f3 barcarolle:d750c3de
-turk-mozart:41f05155 k545:b17acdb7 mountainking:a36e8dfb traumerei:f19c48d9 aria-g:0971aa69 minute:bfdabe6b nocturne:df9a5583 entertainer:b9c236d9
-mapleleaf:f9e7edc9 carmen:a80ee02f toreador:7f4a0240 canon:a4c60003 sym40:7fcf1121 surprise:2006f748 swanlake:6767c4c3 tengoku:a7fcc3d7 csikos:f2c58abf
-radetzky:132fd220 toysoldier:0f7331e6 ifudodo:bb0c2f34 weddingmarch:4e9ade3f washington:58fcf0a4 williamtell:ac63fc18 bridal:b2e02771
+twinkle:9c9ec401 mary:935499c9 frog:87cb9cd3 joy:7592ac36 butterfly:345c0fea london:6c826a34 jingle:2307b04d minuet:01ad9821 nacht:58648481 furusato:210fe2d3
+haru-ga-kita:9196e981 haru-no-ogawa:f01de37b oborozukiyo:86df7261 momiji:b7b84bcf momotaro:15fe4ef5 urashima:4f540ffb kintaro:102f01fc hanasaka:65af504f issun:932177f3
+ushiwaka:28f094be usagi-kame:0dd1d5fc chatsumi:62d7ad64 muramatsuri:c56cd76f mushi:fbd3d07a umi-no-ko:3923c8d1 fujisan:a0e119ea koinobori-iraka:6a2749a2
+koinobori:9f359d65 katatsumuri:e5320ee2 yuki:c9edbe2e hato:b32cf9d7 kouma:a0afebaf kakashi:afb0911c tsuki:8fa41ff5 tako:a855a03b kajiya:793bf92d kisha:f885f335
+fuyugeshiki:0f53afdb fuyu-no-yoru:5adbfc6a umi-matsubara:ef821033 oshogatsu:3933636d kojo:e6235146 hana:fa77a7ae hakone:01727822 yuyake:6453d59b yurikago:8d53848d
+dokokade:d331a941 nanatsu:fe40f27c akaikutsu:f77c904e aoime:4d41a5cc jugoya:11e7b832 akatombo:c1e82039 konomichi:2f0d812c pechka:92014132 machiboke:76a177db
+shabondama:2935bbd1 teruteru:6a38c1fb shojoji:94910616 amefuri-otsuki:30dac461 amefuri:98032cd3 seikurabe:00e11ed7 katatataki:20c60702 usagi-dance:5bbd276c
+koganemushi:a3aefc87 anomachi:b14dca54 sunayama:5db76498 mari:3d7cb1ff gondola:03095423 katyusha-uta:007e4cda kutsu:f4d9a50e shikararete:6748099e
+hamachidori:c82bccd2 haruyo:16d615a4 suzume:ba8ac140 hamabe:4bfca2a4 kanariya:15c51152 akaitori:b8c674a1 donguri:cdddc7db tonbi:5eea2949 soshunfu:4bf1c534
+yoimachi:c31dd227 sabaku:da21f069 natsuwakinu:65aa4849 tetsudo:5f278569 minato:b0cdaec1 ichigatsu:dfaf3a97 omocha:88698e62 tennen:c8adb6a0 biwako:44766761
+gion:256f9065 aogeba:b815544c hotaru:ae72d474 hanyu:349183a3 chigusa:a64e5f24 ryoshu:832b3597 haika:df169b1f fuyuseiza:5874b61b kokyo-sora:7ee44a3c
+tokyobushi:b3339798 sakura:4362888c usagi:39cfae9a hiraita:ba5ca8fa kagome:4d24fc97 toryanse:a89a74cf zuizui:7587314f hotarukoi:d44d24a4 antagata:9a35414f
+edo-komori:1ed42f55 itsuki:0f9e64b0 chugoku-komori:2162929f kazoeuta:c39b98a2 nihonbashi:5604d278 musunde:7a83ab66 bunbun:04bbaf44 kogitsune:0624235d
+ongakuka:4b69585a kakkou:8532439c gonbe:2795b331 alps:b3a4e10a furudokei:67733932 clarinet:768ec661 senro:1856ee46 makiba-donald:94e91f69 neko:f55e87ad
+auralee:f45ce54e camptown:1de91947 susanna:248a9580 swanee:f59c9237 kentucky:47623022 blackjoe:c1c0a448 jeanie:7066b299 yumeji:5174bed1 chairo:a6441c65
+bonnie:600e398c annie:b41cf233 lochlomond:468a2db6 londonderry:99b0c6a9 greensleeves:90704465 scarborough:45750a45 amazing:4470ea57 range:6c0e5c84
+clementine:eb2b9427 saints:47505ffb johnny:6b21a8be turkey:ccd4f32e michael:18dec5b2 maggie:b91ad5be longago:711df432 sasayaki:da17e1f2 alohaoe:ff082293
+cucaracha:5352df3e cielito:3e34d3d7 paloma:2690a9db santalucia:0f0d2e1e osolemio:47c11e43 funiculi:2e733db2 sorrento:7b37c862 troika:213dd13b isshukan:4082851d
+korobeiniki:e2e8af51 kalinka:ab143a4f razin:d87f065e volga:7599bea2 sarafan:693d13c2 omakiba:83b3a5ff mori-e:0dd825c2 vreneli:6e148b02 moero:7c44ac18
+lorelei:90ccc178 arirang:1d52d482 toraji:90bc0636 rasa:3814dc19 kiyoshi:31df846b morobito:162494b8 hiiragi:77c1dcb2 omedeto:c0c71cde mominoki:60cdcb94
+kaminomiko:9f89b4f6 arano:96c456a7 makibito:9fc20f09 unmei:0355a539 elise:1e60fd52 turk-beethoven:eef0347d pathetique:12071f7c spring:2fe22516 gaisen:9f2dcdb1
+kanpai:e4434f7a onnagokoro:63d404f2 habanera:7d96d2b7 farandole:6744f4aa ieji:dce30481 morning:4b59f2d0 donau:e13ecea9 donau-sazanami:10bece09
+gymnopedie:2ba9fbcc jeteveux:55f02131 jupiter:1ba855cb salut:327d0c3a wakare:80cfc29a yume3:7a4f6f7d farmer:0f9e0880 spring-mendel:89390eaf masu:7c47ee47
+nobara:8e7a8ac0 serenade:0e060b08 bodaiju:aee9f819 nobara-werner:fc433b6f brahms-komori:9747cb31 shuyo:d946e409 amaryllis:3fcc6c31 barcarolle:8d1654ed
+turk-mozart:e82c1c80 k545:6107720a mountainking:20435707 traumerei:7fe4f5af aria-g:8e74096b minute:00343a2a nocturne:b2ac192e entertainer:2669fce0
+mapleleaf:78dc1494 carmen:a8705443 toreador:5ff23340 canon:cc53c2aa sym40:6b708933 surprise:0c133fa1 swanlake:9cbbe932 tengoku:cb04102d csikos:2c9aa2c3
+radetzky:51204d53 toysoldier:2e17bdfd ifudodo:44a66866 weddingmarch:ba32afe4 washington:ce4d461a williamtell:28ccc1fe bridal:95ccd4f6
 `.trim().split(/\s+/).map((x) => x.split(':')));
 /** 2.12.0 で、和音か編成を直した曲 */
 export const REHARMONIZED = [
