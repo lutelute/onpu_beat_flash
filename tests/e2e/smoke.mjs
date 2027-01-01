@@ -1,11 +1,13 @@
 // ブラウザで全部のゲームを通しで動かす確認（本番と同じビルドを使う）
-//   npm run e2e            画面を出さずに走らせる
+//   npm run e2e            画面を出さずに、全部の場面を 3 つに分けて同時に走らせる
+//   E2E_PART=1/1           分けずに 1 つずつ
 //   HEADFUL=1 npm run e2e  画面を出して走らせる
 //   E2E_ONLY=オトバトル     名前にその文字が入る場面だけ
 //   E2E_PART=2/3           場面を 3 つに分けた 2 つめだけ（どの場面も、前の場面に頼らないこと）
 // 手元の Google Chrome を使う（CHROME=/path/to/chrome で変えられる）
 import { build, preview } from 'vite';
 import puppeteer from 'puppeteer-core';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +33,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PORT = Number(process.env.E2E_PORT || 5318);
 const outDir = process.env.E2E_DIST; // 作ってあるビルドを使う（tests/e2e/all.mjs）
+// 1 つずつ流すと 14 分ほどかかるので、ふだんは場面を分けて同時に流す（全部の場面を、どれか 1 つが必ず受け持つ）
+const SPLIT = 3;
+if (!outDir && !process.env.E2E_PART && !process.env.E2E_ONLY && !process.env.HEADFUL) {
+  const dir = mkdtempSync(join(tmpdir(), 'onpu-smoke-'));
+  await build({ logLevel: 'error', build: { outDir: dir, emptyOutDir: true } });
+  await build({ mode: 'offline', logLevel: 'error', build: { outDir: dir } });
+  const codes = await Promise.all(Array.from({ length: SPLIT }, (_, i) => new Promise((done) => {
+    spawn(process.execPath, [import.meta.filename], { stdio: 'inherit', env: { ...process.env, E2E_PART: `${i + 1}/${SPLIT}`, E2E_DIST: dir, E2E_PORT: String(PORT + 1 + i) } }).on('close', done);
+  })));
+  rmSync(dir, { recursive: true, force: true });
+  console.log(codes.some(Boolean) ? `\n失敗した場面があります（${SPLIT} つに分けて流しました）` : `\n${SPLIT} つに分けた全部の場面が通りました`);
+  process.exit(codes.some(Boolean) ? 1 : 0);
+}
 if (!outDir) {
   await build({ logLevel: 'error' });
   await build({ mode: 'offline', logLevel: 'error' }); // 1 枚にまとめたオフライン版を足す
@@ -455,7 +470,7 @@ await scenario('リズム練習：3連符とタイ（段をまたぐものも）
   expect((await page.$$eval('[data-fk="kinds"].on', (es) => es.map((e) => e.dataset.oid).join())) === 'q,e,t', '「3連符」で四分・八分・3連符が選ばれない');
   await page.click('[data-fk="kinds"][data-oid="q"]');
   await page.$eval('[data-fk="ties"]', (e) => e.click());
-  await sleep(300);
+  await waitFor(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k)).gen.rhythmPattern?.ties === true, KEY), 3000); // 保存は 0.2 秒あと
   const kept = (await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY)).gen.rhythmPattern;
   expect(kept.level === 'pick' && kept.kinds.join() === 'e,t' && kept.ties === true, `選んだ組とタイが残らない ${JSON.stringify(kept)}`);
 
@@ -843,7 +858,7 @@ await scenario('遊びながら変える（オトバトル）：難しさがそ�
 });
 
 const SIZES = [['iPad 横', 1180, 750, 45], ['PC', 1440, 820, 45], ['iPad 縦', 820, 1106, 45], ['スマホ横', 844, 390, 34], ['スマホ縦', 390, 760, 30]];
-for (const games of [['flash', 'quick', 'rhythm', 'battle'], ['tap', 'pitch', 'interval', 'chord']]) {
+for (const games of [['flash', 'quick', 'rhythm', 'battle'], ['tap', 'pitch', 'interval', 'chord'], ['drum']]) {
   await scenario(`どの画面の形でも、遊ぶところが広く、送らずに全部見える（${games.join('・')}）`, async () => {
     try {
       const bad = [];
@@ -851,13 +866,14 @@ for (const games of [['flash', 'quick', 'rhythm', 'battle'], ['tap', 'pitch', 'i
         for (const [name, width, height, least] of SIZES) {
           await page.setViewport({ width, height, deviceScaleFactor: 1 });
           await open(`#/game/${id}`, base());
+          await page.waitForSelector('.actions.sticky .btn.primary'); // 太鼓ビートは、曲集を読んでから出る
           await start();
           await waitFor(async () => !!(await page.$('body[data-phase="run"] .run-tools')), 5000);
           await sleep(120);
           const m = await page.evaluate(() => {
             const box = (e) => e.getBoundingClientRect();
             const st = box(document.querySelector('main > .stage-wrap') ?? document.querySelector('main > .stage'));
-            const seen = [...document.querySelectorAll('.runbar button, .pad button, .beat-grid button')].filter((e) => e.offsetParent && box(e).width);
+            const seen = [...document.querySelectorAll('.runbar button, .pad button, .beat-grid button, .drum-lane, .drum-pad')].filter((e) => e.offsetParent && box(e).width);
             return {
               tall: document.documentElement.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - innerWidth,
               use: Math.round((100 * st.width * st.height) / innerWidth / innerHeight),
@@ -1190,6 +1206,16 @@ await scenario('オフライン版（1 枚の HTML）：保存できないブラ
   await (await p.waitForSelector('a.back', { visible: true, timeout: 5000 })).click();
   await p.waitForSelector('a.gamecard', { timeout: 5000 });
   expect(p.url() === file, `アドレスが変わった（アプリが保存したページは、# が変わると落ちることがある）: ${p.url()}`);
+  // 太鼓ビート：曲集の曲も、このファイルの中だけで開ける
+  await p.click('a.gamecard[href="#/game/drum"]');
+  await (await p.waitForSelector('.songpick-open', { timeout: 10000 })).click();
+  await p.waitForSelector('.songrow[data-song="donau"]', { timeout: 5000 });
+  await p.type('.sp-search', 'ドナウ');
+  await p.click('.songrow[data-song="donau"] .sr-pick');
+  await p.waitForFunction(() => document.querySelector('.song-title')?.textContent.includes('ドナウ') && !document.querySelector('.songpick'), { timeout: 5000 });
+  await p.click('.actions.sticky .btn.primary');
+  await p.waitForSelector('.drum-lane canvas', { timeout: 5000 });
+  await p.keyboard.press('Escape');
   await sleep(2000); // アカウントの部品が動き出すまで
   const local = others.filter((u) => !u.startsWith('https://'));
   expect(!local.length, `ほかのファイルを読んだ: ${local}`);
@@ -1406,11 +1432,313 @@ await scenario('オトバトル（曲）：MIDI ファイルを読み込むと�
   }
 });
 
+// ---- 太鼓ビート ----
+const drumStore = ({ level = 'easy', ...mode } = {}, more = {}) => base({ gen: { drum: { level } }, mode: { drum: { song: 'twinkle', rate: 1.2, ...mode }, ...more.mode }, ...(more.global && { global: { ...base().global, ...more.global } }) });
+/** 始める前の画面を開き、（run なら）はじめて、曲の時計が見えるまで待つ */
+async function openDrum(store, run = true) {
+  await open('#/game/drum', store);
+  await page.waitForSelector('.songpick-open');
+  if (run) await runDrum();
+}
+async function runDrum() {
+  await start();
+  await page.waitForFunction(() => window.__drum?.game && document.body.dataset.phase === 'run');
+}
+/** 曲の時計に合わせて、画面の太鼓（まん中・はじ）を正しく叩き続ける。終わりの画面になったら止まる */
+const drumBot = () => page.evaluate(() => {
+  const el = document.querySelector('.drum-pad');
+  const hit = (kind) => {
+    const r = el.getBoundingClientRect();
+    const [x, y] = kind === 'don' ? [r.left + r.width / 2, r.top + r.height / 2] : [r.left + 8, r.top + r.height / 2];
+    document.elementFromPoint(x, y).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'touch' }));
+  };
+  let rolled = 0;
+  const id = setInterval(() => {
+    if (document.body.dataset.phase !== 'run') return clearInterval(id);
+    const { game, now, rollNow } = window.__drum;
+    const t = now();
+    for (const n of game.singles) if (!n.judged && n.t <= t + 0.004) hit(n.item.kind);
+    if (rollNow() && t - rolled > 0.1) { rolled = t; hit('don'); }
+  }, 4);
+  window.__bot = id;
+});
+/** kind の音が来るまで、ほかの音を正しく叩きながら待つ（big なら大きい音）→ その音の番号 */
+const drumNext = (kind, big = false) => page.evaluate((want, wantBig) => new Promise((resolve, reject) => {
+  const until = performance.now() + 30000;
+  const id = setInterval(() => {
+    const { game, now, press } = window.__drum;
+    const t = now();
+    if (performance.now() > until || document.body.dataset.phase !== 'run') { clearInterval(id); return reject(new Error(`${want} の音が来ない`)); }
+    for (const [i, n] of game.singles.entries()) {
+      if (n.judged) continue;
+      const mine = n.item.kind === want && (!wantBig || n.item.big);
+      if (n.t > t + (mine ? 0.03 : 0.004)) return;
+      if (mine) { clearInterval(id); return resolve(i); }
+      press(n.item.kind);
+    }
+  }, 3);
+}), kind, big);
+const drumGrade = (i) => page.evaluate((k) => { const n = window.__drum.game.singles[k]; return { judged: n.judged, grade: n.grade, given: n.given }; }, i);
+const drumDone = (ms) => waitFor(async () => (await page.evaluate(() => document.body.dataset.phase)) === 'result', ms, 100);
+const drumSaved = async () => { await sleep(600); return page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY); }; // 保存は 0.2 秒あと
+/** kind の音に合わせて act() で叩き、その面として当たることを確かめる。混んでいて遅れたとき（面は合っている Miss）だけ、次の音でもう一度 */
+async function drumTry(name, kind, act) {
+  let g;
+  for (let k = 0; k < 4; k++) {
+    const i = await drumNext(kind);
+    await act();
+    g = await drumGrade(i);
+    expect(!g.given || g.given === kind, `${name} が ${kind} にならない ${JSON.stringify(g)}`);
+    if (g.judged && g.grade !== 'miss') return;
+  }
+  throw new Error(`${name} で ${kind} が当たらない ${JSON.stringify(g)}`);
+}
+
+await scenario('太鼓ビート：画面の太鼓で最後まで叩くとフルコンボ。点が自己ベストに残り、曲の一覧に印が付く', async () => {
+  await openDrum(drumStore());
+  await drumBot();
+  expect(await drumDone(80000), '曲が終わらない');
+  expect(((await text('.result h2')) ?? '').includes('フルコンボ'), `見出し ${await text('.result h2')} ${await text('.tiles')}`);
+  expect((await count('.crowd-pic')) === 1, 'お客さんの絵が無い');
+  const points = Number((await text('.tile.wide .tile-v')).replace(/,/g, ''));
+  expect(points > 10000, `点 ${points}`);
+  const { records } = await drumSaved();
+  expect(records['drum|twinkle|easy|1.2'] === points && records['drumdone|twinkle|easy'] === 2, `記録 ${JSON.stringify(records)}`);
+  await page.evaluate(() => [...document.querySelectorAll('.result-actions .btn')].find((b) => b.textContent === '曲を選ぶ').click());
+  await page.waitForSelector('.songrow[data-song="twinkle"]');
+  expect((await text('.songrow[data-song="twinkle"] .sr-mark')) === 'フルコンボ', '一覧に印が無い');
+}, 120);
+
+await scenario('太鼓ビート：キー・面・ふち・2 本指が、正しい面になる。ちがう面は Miss', async () => {
+  await openDrum(drumStore({ rate: 1 }));
+  for (const [key, kind] of [['f', 'don'], ['d', 'ka'], ['j', 'don'], ['k', 'ka']]) await drumTry(key, kind, () => page.keyboard.press(key));
+  const box = await page.$eval('.drum-pad', (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  for (const [name, kind, x] of [['画面の面', 'don', box.x + box.w / 2], ['画面のふち', 'ka', box.x + 10]]) await drumTry(name, kind, () => page.mouse.click(x, box.y + box.h / 2));
+  // 大きい音を、2 本の指で同時に
+  await drumNext('don', true);
+  const both = await page.evaluate(() => {
+    const r = document.querySelector('.dp-face').getBoundingClientRect();
+    for (const k of [0.35, 0.65]) document.querySelector('.dp-face').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: r.left + r.width * k, clientY: r.top + r.height / 2, pointerId: k * 100, pointerType: 'touch' }));
+    return window.__drum.game.score().both;
+  });
+  expect(both === 1, '2 本指の同時が数えられない');
+  const i = await drumNext('don');
+  await page.keyboard.press('d');
+  const g = await drumGrade(i);
+  expect(g.grade === 'miss' && g.given === 'ka', `ちがう面が Miss にならない ${JSON.stringify(g)}`);
+});
+
+await scenario('太鼓ビート：何も叩かないと「もう一回！」。できなかったリズムのカードへ行って、結果に戻れる', async () => {
+  await openDrum(drumStore());
+  expect(await drumDone(80000), '曲が終わらない');
+  expect(((await text('.result h2')) ?? '').includes('もう一回！'), `見出し ${await text('.result h2')}`);
+  expect((await text('.tile.wide .tile-v')) === '0', '叩いていないのに点がある');
+  expect(!Object.keys((await drumSaved()).records).some((k) => k.startsWith('drum')), '0 点の回が記録に残る');
+  await page.click('.review-start');
+  await page.waitForSelector('.rc-stage svg');
+  await page.keyboard.press('Escape');
+  expect(await waitFor(async () => !!(await page.$('.review-start')) && ((await text('.result h2')) ?? '').includes('もう一回！'), 5000), '結果に戻れない');
+}, 120);
+
+await scenario('太鼓ビート：曲をさがして選ぶ。お気に入りが残り、試し聞きは閉じると止まる', async () => {
+  await openDrum(drumStore(), false);
+  await page.click('.songpick-open');
+  await page.waitForSelector('.songpick .songrow');
+  expect((await count('.songrow')) > 200, '曲が 200 曲より少ない');
+  await page.type('.sp-search', 'さくら');
+  expect(await waitFor(async () => { const n = await count('.songrow'); return n > 0 && n < 20; }, 4000), `「さくら」で ${await count('.songrow')} 曲`);
+  const { id, title } = await page.$eval('.songrow', (e) => ({ id: e.dataset.song, title: e.querySelector('b').textContent }));
+  expect(title.includes('さくら'), `はじめの曲 ${title}`);
+  await page.click(`.songrow[data-song="${id}"] .sr-fav`);
+  // 鳴らし始めた音を数える
+  await page.evaluate(() => {
+    window.__sounds = 0;
+    for (const C of [AudioScheduledSourceNode, AudioBufferSourceNode]) {
+      if (!Object.hasOwn(C.prototype, 'start')) continue;
+      const own = C.prototype.start;
+      C.prototype.start = function (...a) { window.__sounds++; return own.apply(this, a); };
+    }
+  });
+  const sounds = () => page.evaluate(() => window.__sounds);
+  await page.click(`.songrow[data-song="${id}"] .sr-play`);
+  expect(await waitFor(async () => (await count('.sr-play.on')) === 1 && (await sounds()) > 0, 4000), '試し聞きが始まらない');
+  await page.click('.songpick-close');
+  await page.waitForSelector('.songpick', { hidden: true });
+  const at = await sounds();
+  await sleep(900);
+  expect((await sounds()) === at, '閉じても試し聞きが続く');
+  // 読み込み直しても、お気に入りが残る
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.songpick-open');
+  await page.click('.songpick-open');
+  await page.waitForSelector('.songpick .songrow');
+  await page.click('.sp-chip[data-shelf="fav"]');
+  expect((await count('.songrow')) === 1 && (await text('.songrow b')) === title, 'お気に入りが残っていない');
+  await page.click('.songrow .sr-pick');
+  await page.waitForSelector('.songpick', { hidden: true });
+  expect((await text('.song-title')) === title, '選んだ曲にならない');
+  await runDrum();
+  expect((await text('.drum-title')) === title, `ちがう曲が始まる ${await text('.drum-title')}`);
+  await page.keyboard.press('Escape');
+});
+
+await scenario('太鼓ビート：途中で難しさと速さを変えても、見えている音は変わらず、最後まで遊べて、自己ベストには入らない', async () => {
+  await openDrum(drumStore({ rate: 1 }));
+  await drumBot();
+  await page.waitForFunction(() => window.__drum.game.score().judged >= 4, { timeout: 20000 });
+  const [before, after, total] = await page.evaluate(() => {
+    const { game, seen } = window.__drum;
+    const until = seen();
+    const list = () => [...game.singles.filter((n) => !n.judged), ...game.rolls].map((n) => n.item).filter((n) => n.s < until).map((n) => `${n.s.toFixed(3)} ${n.kind}`).join('、');
+    const a = list();
+    const n = game.singles.length;
+    document.querySelectorAll('[data-tool="level"] .dial-btn')[1].click();
+    document.querySelectorAll('[data-tool="level"] .dial-btn')[1].click();
+    return [a, list(), [n, game.singles.length]];
+  });
+  expect(before && before === after, `見えている音が変わった\n${before}\n${after}`);
+  expect(total[1] > total[0], `先の音が増えない ${total}`);
+  await page.evaluate(() => document.querySelectorAll('[data-tool="rate"] .dial-btn')[1].click());
+  expect(await drumDone(80000), '最後まで終わらない');
+  expect(((await text('.result-foot')) ?? '').includes('自己ベストには入りません'), '途中で変えた知らせが無い');
+  const db = await drumSaved();
+  expect(!Object.keys(db.records).some((k) => k.startsWith('drum')), `自己ベストに入った ${JSON.stringify(db.records)}`);
+  expect(db.gen.drum.level === 'hard' && db.mode.drum.rate === 1.2, '変えた設定が次に残らない');
+}, 120);
+
+await scenario('太鼓ビート（楽譜）：段が送られ、弾いている段は書き換わらず、判定の色が付く', async () => {
+  await page.setViewport({ width: 390, height: 760, deviceScaleFactor: 1 });
+  try {
+    await openDrum(drumStore({ view: 'score', song: 'korobeiniki', level: 'normal' }));
+    await page.waitForSelector('.ds-slot.now .ds-row:not(.wait) svg');
+    await drumBot();
+    // 弾いている段の形（音符の線）と、次の段が見えているかを、ずっと見ておく
+    await page.evaluate(() => {
+      const w = window.__rows = { shape: {}, changed: [], alone: [], order: [] };
+      let since = 0;
+      const id = setInterval(() => {
+        if (document.body.dataset.phase !== 'run') return clearInterval(id);
+        const row = document.querySelector('.ds-slot.now .ds-row:not(.wait)');
+        if (!row) return;
+        const r = Number(row.dataset.row);
+        const shape = [...row.querySelectorAll('path')].map((p) => p.getAttribute('d')).join('') + row.getBoundingClientRect().top;
+        if (w.order.at(-1) !== r) { w.order.push(r); since = performance.now(); }
+        if ((w.shape[r] ??= shape) !== shape) w.changed.push(r);
+        if (!document.querySelector(`.ds-row:not(.wait)[data-row="${r + 1}"]`) && performance.now() - since > 500) w.alone.push(r);
+        const colored = [...row.querySelectorAll('.ds-note.judged')].length;
+        w.colored = Math.max(w.colored ?? 0, colored);
+      }, 40);
+    });
+    expect(await drumDone(100000), '曲が終わらない');
+    const w = await page.evaluate(() => window.__rows);
+    const last = w.order.at(-1);
+    expect(last > 5 && w.order.every((r, i) => r === i), `段の順 ${w.order}`);
+    expect(!w.changed.length, `弾いている段が書き換わった ${[...new Set(w.changed)]}`);
+    expect(w.alone.every((r) => r === last), `次の段が見えない ${[...new Set(w.alone)]}`);
+    expect(w.colored >= 3, `判定の色が付かない ${w.colored}`);
+    expect(((await text('.result h2')) ?? '').match(/フルコンボ|クリア/), `見出し ${await text('.result h2')}`);
+    expect((await drumSaved()).records['drum|korobeiniki|normal|1.2'] > 0, '楽譜で遊んだ回が自己ベストに入らない');
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
+}, 140);
+
+await scenario('太鼓ビート（楽譜）：どの画面の形でも送らずに全部見え、遊びながら丸と替えられる', async () => {
+  const bad = [];
+  try {
+    for (const [name, width, height] of SIZES) {
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await openDrum(drumStore({ view: 'score', song: 'donau', level: 'hard' }));
+      await page.waitForSelector('.ds-row:not(.wait) svg');
+      const m = await page.evaluate(() => {
+        const box = (e) => e.getBoundingClientRect();
+        const st = box(document.querySelector('.drum-stage'));
+        const rows = [...document.querySelectorAll('.ds-row:not(.wait)')].map(box);
+        return {
+          tall: document.documentElement.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - innerWidth, rows: rows.length,
+          out: rows.filter((r) => r.left < st.left || r.right > st.right || r.top < st.top || r.bottom > st.bottom).length,
+          pad: innerHeight - box(document.querySelector('.drum-pad')).bottom,
+        };
+      });
+      const want = name === 'スマホ縦' || name === 'スマホ横' ? [2, 2] : [3, 4];
+      if (m.tall > 0 || m.wide > 0 || m.out || m.pad < 0 || m.rows < want[0] || m.rows > want[1]) bad.push(`${name} ${JSON.stringify(m)}`);
+      if (name !== 'iPad 横') continue;
+      await page.click('[data-tool="view"]');
+      expect((await count('.drum-lane .dl-main')) === 1 && !(await page.$('.drum-score')), '丸に替わらない');
+      await page.click('[data-tool="view"]');
+      expect(await waitFor(async () => (await count('.ds-row:not(.wait)')) >= 3 && !(await page.$('.drum-lane')), 3000), '楽譜に戻らない');
+      expect((await drumSaved()).mode.drum.view === 'score', '見せ方が残らない');
+    }
+    expect(!bad.length, bad.join('\n'));
+  } finally {
+    await page.setViewport({ width: 400, height: 860, deviceScaleFactor: 1, hasTouch: false });
+  }
+});
+
+await scenario('太鼓ビート（MIDI）：白鍵・黒鍵、打楽器のチャンネル、割り当てたパッドで叩ける', async () => {
+  await open('#/settings', drumStore({ rate: 1 }, { global: { midi: true }, mode: { beatPads: { kick: '', snare: '', hat: 'cc:3:20', open: '' } } }));
+  await page.evaluate(() => window.__midi.plug('テスト鍵盤'));
+  await page.click('.midi-retry');
+  await page.evaluate(() => { location.hash = '#/game/drum'; });
+  await page.waitForSelector('.songpick-open');
+  expect(((await text('.midi-launch .midi-tip')) ?? '').includes('白鍵 = ドン、黒鍵 = カッ'), '叩き方の説明が無い');
+  await runDrum();
+  for (const [name, kind, data] of [
+    ['白鍵', 'don', [0x90, 60, 90]], ['黒鍵', 'ka', [0x90, 61, 90]], ['スネア', 'don', [0x99, 38, 90]], ['ハット', 'ka', [0x99, 42, 90]], ['割り当てたパッド', 'ka', [0xb2, 20, 127]],
+  ]) {
+    await drumTry(name, kind, () => page.evaluate((d) => window.__midi.access.inputs.get('in0').onmidimessage({ data: new Uint8Array(d) }), data));
+  }
+  const i = await drumNext('don');
+  await page.evaluate(() => window.__midi.send(61));
+  expect((await drumGrade(i)).grade === 'miss', '黒鍵でドンが当たってしまう');
+});
+
+/** 4 分音符を並べただけの MusicXML（4/4） */
+const tinyXml = (title, steps) => `<?xml version="1.0"?><score-partwise><work><work-title>${title}</work-title></work><part-list><score-part id="P1"><part-name>笛</part-name></score-part></part-list><part id="P1">${
+  Array.from({ length: Math.ceil(steps.length / 4) }, (_, m) => `<measure number="${m + 1}">${m ? '' : '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><direction><sound tempo="120"/></direction>'}${
+    steps.slice(m * 4, m * 4 + 4).map((s) => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration></note>`).join('')}</measure>`).join('')}</part></score-partwise>`;
+
+await scenario('太鼓ビート：自分の MIDI と楽譜のファイルを読み込み、楽譜の見せ方で最後まで遊べる', async () => {
+  await openDrum(drumStore({ view: 'score', rate: 1 }), false);
+  const dir = mkdtempSync(join(tmpdir(), 'onpu-drum-'));
+  try {
+    const midi = join(dir, 'ためしのMIDI.mid');
+    writeFileSync(midi, tinyMidi([60, 62, 64, 65, 67, 65, 64, 62, 60, 64, 67, 72]));
+    await (await page.$('.song-own input[type=file]')).uploadFile(midi);
+    expect(await waitFor(async () => (await text('.song-title')) === 'ためしのMIDI', 5000), `MIDI の曲にならない ${await text('.song-title')}`);
+    const play = async (what) => {
+      await runDrum();
+      await page.waitForSelector('.ds-row:not(.wait) .ds-note');
+      await drumBot();
+      expect(await drumDone(30000), `${what} が終わらない`);
+      expect(((await text('.result h2')) ?? '').includes('フルコンボ'), `${what} ${await text('.result h2')}`);
+      await page.evaluate(() => [...document.querySelectorAll('.result-actions .btn')].find((b) => b.textContent === '設定を変える').click());
+      await page.waitForSelector('.song-own input[type=file]');
+    };
+    await play('MIDI');
+    // 楽譜は、画面に落として読み込む
+    await page.evaluate((xml) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([xml], 'ファイルの名前.musicxml', { type: 'application/xml' }));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, tinyXml('ためしの楽譜', [...'CDEFGFEDCEGE']));
+    expect(await waitFor(async () => (await text('.song-title')) === 'ためしの楽譜', 5000), `楽譜の曲にならない ${await text('.song-title')}`);
+    await play('楽譜');
+    const other = join(dir, 'もとのファイル.mscz');
+    writeFileSync(other, 'PK');
+    await (await page.$('.song-own input[type=file]')).uploadFile(other);
+    expect(await waitFor(async () => (await page.$$eval('.toast', (es) => es.map((e) => e.textContent).join(' '))).includes('エクスポート'), 3000), '書き出し方の案内が出ない');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 await scenario('腕前：ホームに課題が 3 つ出て、終えると達成になり、レベル・カレンダー・バッジに出る', async () => {
   await open('#/', base({ stats: { read: { 'tenor:30:0': { n: 150, ok: 140, ms: 0, msN: 0, conf: {} } } } }));
   expect((await count('.today .quests li')) === 3, '課題が 3 つ出ない');
   expect((await count('.shortcuts .short')) === 3, 'オトバトルの近道が出ない');
-  await page.click('.today-lv');
+  // この札は、アカウントの状態が分かったときに描き直される。押す瞬間に重なったら、新しいほうを押す
+  expect(await waitFor(() => page.click('.today-lv').then(() => true, () => false), 3000), '腕前の札を押せない');
   expect(await waitFor(async () => !!(await page.$('.level-card')), 3000), '腕前の画面が開かない');
   expect(((await text('.level-card')) ?? '').includes('140'), '正解の数が合わない');
   expect((await count('.badges .bdg')) === 24 && (await count('.bdg.got')) >= 1, 'バッジが出ない');
@@ -1422,9 +1750,10 @@ await scenario('腕前：ホームに課題が 3 つ出て、終えると達成�
 await scenario('スマホの幅で、どのゲームの設定の画面も横にはみ出さない', async () => {
   // 長い選択肢（加線1本まで（テノール A2–A4・アルト C3–C5）など）が出るように、音部記号を 2 つにしておく
   await open('#/', base({ gen: { reading: { clefs: ['tenor', 'alto'], range: 'ledger1', accidentals: 'both', answer: 'piano', weak: false } } }));
-  for (const g of ['flash', 'quick', 'interval', 'chord', 'rhythm', 'battle', 'tap', 'pitch']) {
+  for (const g of ['flash', 'quick', 'interval', 'chord', 'rhythm', 'battle', 'tap', 'pitch', 'drum']) {
     await page.evaluate((x) => { location.hash = x; }, `#/game/${g}`);
     await sleep(200);
+    await page.waitForSelector('.actions.sticky .btn.primary');
     const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     expect(sw <= cw, `${g} の設定が横にはみ出す（${sw} > ${cw}）`);
   }

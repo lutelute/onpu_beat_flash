@@ -295,6 +295,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
         game: play,
         press: (kind) => { press(kind); pad.flash(kind); },
         now: judgeNow,
+        seen: () => songAt(clock() - lag) + lane.ahead(), // いま見えている終わり（曲の秒）
         rollNow: () => play.rolls.some((r) => judgeNow() >= time(r.item.s) && judgeNow() <= time(r.item.end)),
       };
     }

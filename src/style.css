@@ -771,6 +771,7 @@ body[data-phase='run'] main {
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .toast .btn { background: var(--bg); color: var(--ink); box-shadow: none; min-height: 36px; }
+body[data-phase='setup'] .toast { bottom: calc(var(--bar-h) + 12px + env(safe-area-inset-bottom)); } /* 「はじめる」を隠さない */
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
