@@ -10,7 +10,7 @@
 
 - 旋律と和音の多く：kalz2q さんの [gakufu](https://github.com/kalz2q/gakufu)（MIT License）。速さ・拍の数え方・曲の感じを、このゲームに合わせて直しました。
 - トルコ行進曲（モーツァルト）・K.545・山の魔王の宮殿にて・トロイメライ・G線上のアリア・子犬のワルツ・ノクターン 第2番・結婚行進曲・ジ・エンターテイナー・メープルリーフ・ラグ・カルメンの 2 曲・ワシントン・ポスト：旋律の音と和音の動きを、[Mutopia Project](https://www.mutopiaproject.org/) の楽譜で確かめました（楽譜を作った方：Rune Zedeler, Chris Sawer, Alejandro Sierra, Coyau, Ying-Chun Liu, jeff covey, Magnus Lewis-Smith, Renato Biolcati Rinaldi, Alexander Brock, Alex O'S）。
-- `auto` の付いた曲の和音は、旋律に合わせて機械で付けたものです。
+- `auto` の付いた曲の和音は、旋律に合わせて機械で付けたものです（いまは 1 曲も無い）。
 
 ## gakufu のライセンス
 
