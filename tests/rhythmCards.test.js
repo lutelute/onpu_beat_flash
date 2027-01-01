@@ -161,6 +161,15 @@ test('cardDeck：3 回続けてできたらクリア。途中で失敗すると�
   assert.deepEqual({ tries, clean, done }, { tries: 6, clean: 5, done: true });
 });
 
+test('cardDeck：クリアしたあとも同じカードを続けられる。「自動で次へ」で移るのは、開いてから 3 回できたとき', () => {
+  const deck = cardDeck(['a']);
+  assert.deepEqual([true, true, true, true].map((ok) => [deck.answer(ok), deck.enough]), [[false, false], [false, false], [true, true], [false, true]]);
+  assert.equal(deck.current.clean, 4);
+  deck.go(0); // クリアしたカードを開き直した
+  assert.deepEqual([true, false, true, true].map((ok) => [deck.answer(ok), deck.enough]), [[false, false], [false, false], [false, false], [false, true]]);
+  assert.equal(deck.cleared, 1);
+});
+
 test('cardDeck：終わったカードをとばして回り、カードを移ると続きの回数は数え直す', () => {
   const deck = cardDeck(['a', 'b', 'c']);
   const clear = () => { for (let i = 0; i < 3; i++) deck.answer(true); };

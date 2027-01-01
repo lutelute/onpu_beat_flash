@@ -38,9 +38,10 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   if (!L.alive) return;
   const clock = sound ? audioNow : () => performance.now() / 1000;
   const offset = ms.offset / 1000;
-  // テンポとお手本は、この練習のあいだだけのもの（ゆっくりにしても、リズム練習の設定と自己ベストは変わらない）
+  // テンポ・お手本・自動で次へは、この練習のあいだだけのもの（ゆっくりにしても、リズム練習の設定と自己ベストは変わらない）
   let bpm = ms.bpm;
   let listen = true;
+  let auto = false; // クリアしたら、次のカードへ自動で移るか（なしなら、同じカードを続ける）
   let set = sets[0];
   let deck = null;
   const decks = new Map(); // 組ごとの進み具合（切り替えて戻っても、できた印が残る）
@@ -58,7 +59,9 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   const status = h('div', { class: 'tap-status', 'aria-live': 'polite' });
   const score = h('div', { class: 'score tapscore' });
   const reps = h('div', { class: 'rc-reps', 'aria-hidden': 'true' });
-  const row = h('div', { class: 'rc-row' });
+  const note = h('span', { 'aria-live': 'polite' });
+  const stars = h('span', { class: 'rc-stars', role: 'img' }, Array.from({ length: NEED }, () => h('i')));
+  const row = h('div', { class: 'rc-row' }, note, stars);
   const count = h('div', { class: 'overlay' });
   const pop = h('div', { class: 'tap-pop', 'aria-live': 'polite' });
   const stage = h('div', { class: 'stage tapstage rc-stage' }, name, score, reps, status);
@@ -68,9 +71,10 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   };
   const listenBtn = h('button', { type: 'button', class: 'btn rc-go', dataset: { go: 'listen' }, onclick: press(() => toggle('listen')) });
   const tapBtn = h('button', { type: 'button', class: 'btn primary rc-go', dataset: { go: 'tap' }, onclick: press(() => toggle('tap')) });
-  const nextBtn = h('button', { type: 'button', class: 'btn rc-next', 'aria-label': '次のカード', onclick: press(() => step(1)) }, '次へ', h('kbd', {}, '→'));
+  const nextBtn = h('button', { type: 'button', class: 'btn rc-next', onclick: press(() => forward()) }, '次へ', h('kbd', {}, '→'));
   const tools = runTools({ L, items: [
     { id: 'listen', type: 'switch', label: 'お手本', get: () => listen, set: (v) => { listen = v; } },
+    { id: 'auto', type: 'switch', label: '自動で次へ', get: () => auto, set: (v) => { auto = v; } },
     { id: 'bpm', type: 'dial', value: bpm, ...BPM, onChange: (v) => {
       bpm = v;
       live?.loop.setTempo(v, clock() + AHEAD);
@@ -130,6 +134,20 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
   function step(n) {
     if (deck.cards.length > 1) open((deck.at + n + deck.cards.length) % deck.cards.length);
   }
+  /** 「次へ」：クリアしたカードからは次のまだのカードへ（無ければ結果へ）。叩いている途中だったなら、数えから続けて始める */
+  function forward() {
+    if (!deck.current.done) return step(1);
+    const going = waiting || live?.kind === 'tap';
+    if (!goNext() || !going) return;
+    start('tap');
+    draw();
+  }
+  /** 下の文 */
+  function noteText() {
+    if (waiting) return 'クリア！';
+    if (deck.current.done) return 'クリア！ 続けても、次へ進んでもよい';
+    return `${NEED}回続けてできたらクリア`;
+  }
   function draw() {
     const { cards, at, cleared, current } = deck;
     progress.textContent = `できた ${cleared} / ${cards.length}枚`;
@@ -139,9 +157,13 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
       b.setAttribute('aria-label', `${cardOf(cards[i].id).label}${cards[i].done ? '（できた）' : ''}`);
       b.setAttribute('aria-pressed', String(i === at));
     });
-    row.replaceChildren(h('span', {}, `${NEED}回続けてできたら次へ`),
-      h('span', { class: 'rc-stars', role: 'img', 'aria-label': `続けて${current.row}回` }, Array.from({ length: NEED }, (_, i) => h('i', { class: i < current.row ? 'on' : '' }))));
-    nextBtn.disabled = cards.length < 2;
+    const text = noteText();
+    if (note.textContent !== text) note.textContent = text;
+    stars.setAttribute('aria-label', `続けて${current.row}回`);
+    [...stars.children].forEach((s, i) => s.classList.toggle('on', i < current.row));
+    nextBtn.disabled = cards.length < 2 && !current.done; // 1 枚だけでも、クリアしたら結果へ進める
+    nextBtn.classList.toggle('primary', current.done);
+    nextBtn.setAttribute('aria-label', current.done && cleared === cards.length ? '次へ（結果を見る）' : '次へ（次のカード）');
     listenBtn.replaceChildren(live?.kind === 'listen' ? '■ 止める' : '♪ 聴く');
     tapBtn.replaceChildren(live?.kind === 'tap' ? '■ 止める' : '叩く', h('kbd', {}, 'Enter'));
     listenBtn.setAttribute('aria-pressed', String(live?.kind === 'listen'));
@@ -238,27 +260,23 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
     const timing = grade === 'great' || grade === 'good' ? (dt < 0 ? ' 早め' : ' 遅め') : '';
     showPop(GRADE_LABEL[grade] + timing, GRADE_COLOR[grade]);
   }
-  /** 自分の番が 1 回終わった。カードが終わったら true */
+  /** 自分の番が 1 回終わった。次のカードへ移るために止めたら true */
   function barDone({ ok }) {
     const cleared = deck.answer(ok);
     tempos = [Math.min(bpm, tempos?.[0] ?? bpm), Math.max(bpm, tempos?.[1] ?? bpm)];
     fails = ok ? 0 : fails + 1;
-    if (!cleared) {
-      showPop(ok ? `できた！ あと${NEED - deck.current.row}回` : fails >= SLOW_AFTER && bpm > BPM.min ? 'テンポを下げてみましょう' : 'もう一度', ok ? COLOR.ok : COLOR.warn);
-      draw();
-      return false;
+    const move = auto && ok && (cleared || deck.enough);
+    if (cleared || move) {
+      if (globalSettings().sound) sfx('ok');
+      showPop('クリア！', COLOR.ok);
+    } else if (ok) showPop(deck.current.done ? 'できた！' : `できた！ あと${NEED - deck.current.row}回`, COLOR.ok);
+    else showPop(fails >= SLOW_AFTER && bpm > BPM.min ? 'テンポを下げてみましょう' : 'もう一度', COLOR.warn);
+    if (move) {
+      stop();
+      waiting = L.timeout(forward, 1100); // 次のカードは、数えから続けて始める（手を止めずに進めるように）
     }
-    stop();
     draw();
-    if (globalSettings().sound) sfx('ok');
-    showPop('クリア！', COLOR.ok);
-    waiting = L.timeout(() => {
-      // 次のカードは、数えから続けて始める（手を止めずに進めるように）
-      if (!goNext()) return;
-      start('tap');
-      draw();
-    }, 1100);
-    return true;
+    return move;
   }
   /** まだのカードを開く。無ければ終わって false */
   function goNext() {
@@ -313,7 +331,8 @@ export async function rhythmCards({ root, life, sets, ms, back, lag = 0 }) {
       toggle('tap');
     } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.target.closest?.('[role="slider"]')) {
       e.preventDefault();
-      step(e.key === 'ArrowRight' ? 1 : -1);
+      if (e.key === 'ArrowRight') forward();
+      else step(-1);
     }
   });
   L.on(document, 'visibilitychange', () => {
