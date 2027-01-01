@@ -174,7 +174,7 @@ function strike(ctx, strip, e, t, d, mix) {
   to.connect(strip(e.inst));
   src.start(t, Math.max(0, row[1] + got.shift), row[2]);
   src.stop(end);
-  return { out, oscs: [src], end };
+  return { out, oscs: [src], at: t, end };
 }
 
 /** その曲の鳴らし方。読み込めていなければ null。→ (音, 時刻, 長さ)（時刻は audioNow の時計） */

@@ -2,6 +2,7 @@
 // 戦場に重ねる見出し・一時停止の札（DOM）。何を出すかは呼ぶ側（modes/battle.js）が渡すだけで、ここは見せるだけ。
 import { h } from './dom.js';
 import { icon } from './icons.js';
+import { pauseButton, pauseCard } from './pauseCard.js';
 import { cardById } from '../core/arts.js';
 import { multiplier } from '../core/battleEngine.js';
 
@@ -10,7 +11,7 @@ const heartSVG = (on) =>
 
 /**
  * @param o.onPause  一時停止のボタン
- * @param o.onResume 「続ける」
+ * @param o.onResume 「つづける」
  * @param o.onQuit   「やめる」
  * @param o.onPick   (i) カードを選んだ
  * @param o.onFermata フェルマータのボタン
@@ -21,19 +22,12 @@ export function makeBattleHud({ onPause, onResume, onQuit, onPick, onFermata, to
   const hearts = h('div', { class: 'hearts', role: 'img' });
   const where = h('div', { class: 'progress' });
   const scoreEl = h('div', { class: 'scoreline' });
-  const pauseBtn = h('button', { class: 'btn ghost small pausebtn', 'aria-label': '一時停止', title: '一時停止（Esc）', onclick: onPause },
-    h('span', { class: 'ico', html: icon('pause') }), h('kbd', {}, 'Esc'));
+  const pauseBtn = pauseButton({ onPause });
   const bar = h('div', { class: 'runbar battlebar' }, hearts, where, tools?.bar, scoreEl, pauseBtn);
   const banner = h('div', { class: 'battle-banner', 'aria-live': 'polite' });
   const ownedBox = h('div', { class: 'owned' });
-  const pauseBox = h('div', { class: 'battle-pause', hidden: true },
-    h('div', { class: 'card' },
-      h('h2', {}, '一時停止'),
-      ownedBox,
-      tools?.card,
-      h('div', { class: 'row' },
-        h('button', { class: 'btn primary', onclick: onResume }, '続ける', h('kbd', {}, 'Enter')),
-        h('button', { class: 'btn', onclick: onQuit }, 'やめる'))));
+  const pause = pauseCard({ body: ownedBox, tools: tools?.card, onResume, onQuit });
+  const pauseBox = pause.el;
   // 戦場の下の知らせの行（「ラ（A4）だった」など）。戦場の楽譜に文字を重ねないよう、ここに出す
   const notice = h('div', { class: 'battle-notice', role: 'status', 'aria-live': 'polite' });
   // ステージクリアごとに 1 枚選ぶカード。戦場に重ねて出す
@@ -110,7 +104,7 @@ export function makeBattleHud({ onPause, onResume, onQuit, onPick, onFermata, to
     if (!noticeUntil) rest();
   }
   function setPaused(on) {
-    pauseBox.hidden = !on;
+    pause.show(on);
     pauseBtn.disabled = on;
   }
   /** カードを出す。keys = 答える音の名前（ド・ミ・ソ）で、番号の横に添える */

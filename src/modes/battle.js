@@ -786,7 +786,7 @@ export function mountBattle(root, { game, gen, life, query }) {
       }
       if (pad.handleKey(e)) e.preventDefault();
     });
-    // 裏に回ったら止める（戻ってきたら「続ける」で再開）
+    // 裏に回ったら止める（戻ってきたら「つづける」で再開）
     L.on(document, 'visibilitychange', () => {
       if (document.hidden) pause(true);
     });

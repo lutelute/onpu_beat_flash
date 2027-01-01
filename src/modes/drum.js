@@ -1,20 +1,20 @@
 // 太鼓ビート：曲に合わせて、流れてくる音が丸に重なった瞬間に太鼓を叩く
 // 譜面は core/drumChart.js、判定・点・ゲージは core/drumGame.js、数えと結果のまとめは core/drumRun.js、レーンは render/drumLane.js、太鼓は ui/drumPad.js
 //
-// 時刻は「曲のもとの速さでの秒」s で持ち、速さ（rate）は core/tempoMap.js で掛ける。
+// 時刻は「曲のもとの速さでの秒」s で持ち、速さ（rate）は core/songClock.js で掛ける。止める・途中から鳴らすのも、ここ。
 // 音は鳴らしてから耳に届くまで outputDelay() だけ遅れるので、画面も判定も「いま聞こえている音」に合わせる（なぞって採点と同じ）。
 // 「タイミングの調整」は、その遅れを引いたうえで残るずれ（叩き方のくせや、ブラウザの教えない遅れ）
-import { h, typingInField } from '../ui/dom.js';
+import { h, onControl, typingInField } from '../ui/dom.js';
 import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
-import { audioReady, audioNow, clickAt, outputDelay, playEventsAt, sfx, stopAll, taikoAt } from '../render/audio.js';
+import { audioReady, audioNow, audioRunning, clickAt, outputDelay, playEventsAt, sfx, stopAll, stopSong, taikoAt } from '../render/audio.js';
 import { HAS_BAND, bandReady, holdDecoding, loadBand, makeBand } from '../render/band.js';
 import { arrange, instsOf, previewBand } from '../core/arrange.js';
 import { DRUM_LEVELS, drumChart, stars } from '../core/drumChart.js';
 import { makeDrumGame } from '../core/drumGame.js';
 import { withWords } from '../core/drumFlow.js';
-import { CLEARED, FULL_COMBO, addOffset, bestKey, cardTempo, countIn, cueQueue, doneKey, headline, makeCues, summarize, voiceLimit, wrongSide } from '../core/drumRun.js';
+import { CLEARED, FULL_COMBO, addOffset, bestKey, cardTempo, countIn, cueQueue, doneKey, headline, makeCues, resumeCount, summarize, voiceLimit, wrongSide } from '../core/drumRun.js';
 import { missedCells } from '../core/review.js';
-import { makeTempo } from '../core/tempoMap.js';
+import { makeSongClock } from '../core/songClock.js';
 import { cardOf } from '../generators/rhythmPattern.js';
 import { HOW_ART, VIEW_ART } from '../art/drumViews.js';
 import { crowdPicture } from '../art/drumCrowd.js';
@@ -22,6 +22,7 @@ import { makeDrumLane } from '../render/drumLane.js';
 import { makeDrumScore } from '../render/drumScore.js';
 import { drumPad } from '../ui/drumPad.js';
 import { icon } from '../ui/icons.js';
+import { pauseButton, pauseCard } from '../ui/pauseCard.js';
 import { runTools } from '../ui/runTools.js';
 import { dropSongs, importButton } from '../ui/songImport.js';
 import { openSongPicker } from '../ui/songPicker.js';
@@ -220,10 +221,34 @@ export async function mountDrum(root, { game, gen, life, query }) {
     let ended = false;
     const log = []; // { cell, grade, dt, given }
 
-    // 時計：曲の秒 s ⇔ 音の時計の秒。数え始めを 0 拍めに置く（数えのあいだに速さを変えても、数字が飛ばないように）
-    const tempo = makeTempo(60 * ms.rate, clock() + 0.5);
-    const time = (s) => tempo.time(s - count.from);
-    const songAt = (t) => tempo.beat(t) + count.from;
+    // 時計と鳴らすもの：曲の秒 s ⇔ 音の時計の秒。鳴らし始めを 0 拍めに置く（数えのあいだに速さを変えても、数字が飛ばないように）
+    // 並びから、少し先までを順に予約する
+    const take = cueQueue(makeCues(band ? { ...chart, music: band.events } : chart, count), (s) => deck.time(s));
+    const freeRoom = () => (band ? voiceLimit({ all: 34, back: 30 }) : voiceLimit()); // 編曲は 28 まで。余韻や、遅れて重なったときのため
+    let room;
+    const deck = makeSongClock({ rate: ms.rate, source: {
+      start: (s) => {
+        take.seek(s);
+        room = freeRoom();
+      },
+      stop: () => { if (sound) stopSong(); },
+      pump: (now) => {
+        for (const c of take(now + AHEAD)) {
+          if (!sound) continue;
+          const at = time(c.s);
+          if (c.type === 'count') clickAt(at, c.accent);
+          else if (c.type === 'beat') { if (!ms.music) clickAt(at, c.accent); }
+          else if (ms.music && at > now - 0.1) {
+            const d = Math.min(band ? 8 : 4, time(c.s + c.d) - at);
+            if (!room(at, at + d, c.main)) continue;
+            if (band) band.play(c, at, d);
+            else playEventsAt([{ midi: c.midi, t: 0, d }], at, c.main ? 0.5 : 0.26);
+          }
+        }
+      },
+    } });
+    const { time, songAt } = deck;
+    deck.playFrom(count.from, clock() + 0.5);
     let lag = sound ? outputDelay() : 0; // 鳴らした音が聞こえるまで
     const readLag = () => {
       const d = sound ? outputDelay() : 0;
@@ -239,6 +264,18 @@ export async function mountDrum(root, { game, gen, life, query }) {
     };
     const judgeNow = () => clock() - lag - offset;
 
+    // 一時停止
+    let paused = false;
+    let waking = false; // 「つづける」を押して、音の出口が起きるのを待っている
+    let plan = count; // いまの数え（続けたあとは、止めたところの 1 小節前から）
+    let mark = null; // 続けたあと、はじめに叩く音
+    let stop = -Infinity; // 止めた、曲の秒（数えの途中で止めても、戻らない）
+    let held = count.from; // 止まっている絵の、曲の秒
+    let judgedTo = -Infinity; // 止めるまでに判定した、曲の秒
+    let last = count.from; // さいごに描いたコマの、曲の秒
+    let redraw = 0; // 止まっているあいだに、描き直すコマの数（画面の大きさ・見せ方が変わったとき）
+    const heard = () => (paused ? held : songAt(clock() - lag)); // いま聞こえている、曲の秒
+
     const first = withWords(chart.notes);
     const play = makeDrumGame({ notes: first, time, level: gs.level });
     // 見せるもの（流れる丸か楽譜）。口は同じで、途中で替えられる（曲・判定・点は替わらない）
@@ -251,11 +288,12 @@ export async function mountDrum(root, { game, gen, life, query }) {
       V = L.child();
       lane = ms.view === 'score' ? makeDrumScore({ L: V, chart }) : makeDrumLane({ L: V, barSec, phrases: chart.phrases });
       lane.load(waiting());
+      redraw = 5;
     };
     look();
 
     const press = (kind) => {
-      if (ended) return;
+      if (ended || paused) return;
       const r = play.press(kind, judgeNow());
       if (sound) taikoAt(kind, audioNow(), { big: !!(r?.both || (r?.grade && r.grade !== 'miss' && r.note.item.big)) });
       if (r?.roll) lane.rolled();
@@ -277,7 +315,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
         saveGen(p);
         changed = true;
         // 見えている音は変えない。連打の途中で切り替わるところなら、その連打が終わってから
-        let from = songAt(clock() - lag) + lane.ahead() + 0.1;
+        let from = Math.max(heard() + lane.ahead(), stop + 0.2) + 0.1;
         for (const r of play.rolls) if (r.item.s < from && r.item.end > from) from = r.item.end + 0.1;
         const next = withWords(chartOf(p.level).notes);
         play.swap(next, from, p.level);
@@ -286,8 +324,8 @@ export async function mountDrum(root, { game, gen, life, query }) {
       { id: 'rate', type: 'step', label: '速さ', options: RATE_STEPS, get: () => ms.rate, set: (rate) => {
         saveMode({ rate });
         changed = true;
-        tempo.set(60 * rate, clock() + AHEAD);
-        play.retime();
+        deck.setRate(rate, clock() + AHEAD); // 止まっていれば、続けたときから
+        if (!paused) play.retime();
       } },
       { id: 'view', type: 'switch', label: '見せ方', on: '楽譜', off: '丸', get: () => ms.view === 'score', set: (on) => {
         saveMode({ view: on ? 'score' : 'lane' });
@@ -296,46 +334,95 @@ export async function mountDrum(root, { game, gen, life, query }) {
         old.replaceWith(lane.el);
       } },
     ] });
+    const card = pauseCard({
+      cls: 'drum-pause',
+      body: h('p', { class: 'pause-song' }, tune.title),
+      tools: tools.view(['level', 'rate'], 'run-tools in-card'),
+      onResume: () => resume(),
+      onRestart: () => {
+        quit();
+        run();
+      },
+      onQuit: () => finish(false),
+    });
     root.replaceChildren(
       h('div', { class: 'runbar' },
         h('div', { class: 'progress drum-title' }, tune.title), tools.el,
-        h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
+        pauseButton({ onPause: () => pause(), keys: 'Esc・P' }),
+        h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる')),
       h('div', { class: 'stage-wrap drum-stage', dataset: { tone: 'drum' } }, lane.el),
       pad.el,
+      card.el,
     );
 
-    // 鳴らすもの：少し先まで、順に予約する
-    const take = cueQueue(makeCues(band ? { ...chart, music: band.events } : chart, count), time);
-    const room = band ? voiceLimit({ all: 34, back: 30 }) : voiceLimit(); // 編曲は 28 まで。余韻や、遅れて重なったときのため
-    const schedule = (now) => {
-      for (const c of take(now + AHEAD)) {
-        if (!sound) continue;
-        const at = time(c.s);
-        if (c.type === 'count') clickAt(at, c.accent);
-        else if (c.type === 'beat') { if (!ms.music) clickAt(at, c.accent); }
-        else if (ms.music && at > now - 0.1) {
-          const d = Math.min(band ? 8 : 4, time(c.s + c.d) - at);
-          if (!room(at, at + d, c.main)) continue;
-          if (band) band.play(c, at, d);
-          else playEventsAt([{ midi: c.midi, t: 0, d }], at, c.main ? 0.5 : 0.26);
-        }
-      }
+    const draw = (now) => {
+      const left = plan.beats.findLast((b) => now >= b.s)?.left ?? 0;
+      lane.draw({ now, game: play, bars: chart.bars, beats: chart.beats, length: chart.length, words: ms.words, count: now < plan.end ? left : 0, again: plan !== count, mark });
     };
-
     let raf = 0;
     const frame = () => {
       if (!L.alive || ended) return;
       raf = requestAnimationFrame(frame);
+      if (paused) {
+        if (redraw > 0) {
+          redraw--;
+          draw(held);
+        }
+        return;
+      }
+      if (sound && !audioRunning()) return pause(); // 電話などで、音の出口だけが止められた
       readLag();
-      schedule(clock());
+      deck.pump(clock());
       play.sweep(judgeNow()).forEach(judged);
-      const now = songAt(smooth() - lag);
-      const left = count.beats.findLast((b) => now >= b.s)?.left ?? 0;
-      lane.draw({ now, game: play, bars: chart.bars, beats: chart.beats, length: chart.length, words: ms.words, count: now < count.end ? left : 0 });
+      draw(songAt(smooth() - lag));
+      last = heard();
       if (judgeNow() > time(chart.length) + 0.5) finish(true);
     };
     raf = requestAnimationFrame(frame);
     L.signal.addEventListener('abort', () => cancelAnimationFrame(raf), { once: true });
+    L.on(window, 'resize', () => { redraw = 5; });
+
+    const freeze = (on) => { for (const el of root.children) if (el !== card.el) el.inert = on; };
+    function pause() {
+      if (ended || paused) return;
+      // 画面が長く止まっていたあとなら（端末の居眠りなど）、さいごに見えていたところで止めたことにする
+      held = Math.min(heard(), last + 0.25);
+      paused = true;
+      stop = Math.max(stop, held);
+      judgedTo = held - offset * ms.rate;
+      deck.stop();
+      redraw = 0;
+      freeze(true);
+      card.show(true);
+      card.focus();
+    }
+    async function resume() {
+      if (!paused || waking) return;
+      waking = true;
+      const ok = !sound || await audioReady(1500); // 押したときに起こし直す（iPhone は、離れているあいだに音の出口が止まる）
+      waking = false;
+      if (!L.alive || ended || document.hidden) return;
+      if (!ok) {
+        card.say('音を出せませんでした。もう一度「つづける」を押してください。');
+        return;
+      }
+      plan = resumeCount(chart, count, stop);
+      lag = sound ? outputDelay() : 0; // 離れているあいだに、イヤホンが替わることがある
+      drift = null;
+      last = plan.from;
+      paused = false;
+      deck.playFrom(plan.from, clock() + 0.3);
+      play.rewind(judgedTo);
+      mark = waiting().find((n) => n.end == null || n.end > stop) ?? null;
+      freeze(false);
+      card.show(false);
+      document.activeElement?.blur?.(); // Space・Enter を太鼓に戻す
+    }
+    const quit = () => {
+      ended = true;
+      deck.stop();
+      L.end();
+    };
 
     // 自動テストから、叩く時刻を覗けるようにする（rhythmCards.js と同じ）
     if (import.meta.env?.DEV || window.__ONPU_E2E__) {
@@ -345,35 +432,45 @@ export async function mountDrum(root, { game, gen, life, query }) {
         press: (kind) => { press(kind); pad.flash(kind); },
         now: judgeNow,
         shown: () => lane.shown(), // いちばん新しい判定の見せ方（core/drumHit.js の hitLook）
-        seen: () => songAt(clock() - lag) + lane.ahead(), // いま見えている終わり（曲の秒）
-        rollNow: () => play.rolls.some((r) => judgeNow() >= time(r.item.s) && judgeNow() <= time(r.item.end)),
+        seen: () => heard() + lane.ahead(), // いま見えている終わり（曲の秒）
+        rollNow: () => play.rolls.some((r) => judgeNow() >= time(r.from ?? r.item.s) && judgeNow() <= time(r.item.end)),
+        heard,
+        paused: () => paused,
+        plan: () => plan,
       };
     }
     L.on(window, 'keydown', (e) => {
-      if (e.key === 'Escape' && !typingInField(e) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) finish(false);
+      if (typingInField(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        if (paused) resume();
+        else pause();
+      } else if (paused && (e.key === 'Enter' || e.key === ' ') && !onControl(e)) { // ボタンの上では、そのボタンに任せる
+        e.preventDefault();
+        resume();
+      }
     });
-    L.on(document, 'visibilitychange', () => {
-      if (document.hidden) finish(false, '画面を離れたので止めました。');
-    });
+    L.on(document, 'visibilitychange', () => { if (document.hidden) pause(); });
+    if (document.hidden) pause(); // 準備のあいだに離れた
 
-    function finish(completed, note) {
+    function finish(completed) {
       if (ended) return;
-      if (completed) play.sweep(Infinity).forEach(judged);
-      ended = true;
-      stopAll();
-      L.end();
+      if (completed) {
+        play.sweep(Infinity).forEach(judged);
+        stopAll(); // さいごの太鼓は、鳴り終わるまで
+      }
+      quit();
       const score = play.score();
       if (!completed && !score.judged && !score.rollHits) { // まだ何も叩いていない
         setup();
-        if (note) root.prepend(h('p', { class: 'notice' }, note));
         return;
       }
-      result({ tune, chart, log, score, completed, note, changed, level: level0, rate: rate0, heardLag: lag });
+      result({ tune, chart, log, score, completed, changed, level: level0, rate: rate0, heardLag: lag });
     }
   }
 
   // ---------------- 結果 ----------------
-  function result({ tune, chart, log, score, completed, note, changed, level, rate, heardLag }) {
+  function result({ tune, chart, log, score, completed, changed, level, rate, heardLag }) {
     const L = life.child();
     const { tally, points, cleared } = score;
     const full = completed && score.judged > 0 && !tally.miss;
@@ -412,7 +509,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
         ['Good', `${tally.good}`, 'dim'],
         ['Miss', `${tally.miss}`, tally.miss ? 'ng' : 'dim'],
       ],
-      body: [note ? h('p', { class: 'notice' }, note) : null, leanRow].filter(Boolean),
+      body: [leanRow].filter(Boolean),
       primary: ['もう一度', run],
       review: missed.length ? {
         life,

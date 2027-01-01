@@ -971,7 +971,7 @@ body[data-phase='run'] .stage-wrap.battle { flex: 1 1 auto; margin-block: 0; min
 .hearts.hit { animation: hearts-hit 0.42s ease-out; }
 @keyframes hearts-hit { 20% { transform: translateX(-4px); } 45% { transform: translateX(4px); } 70% { transform: translateX(-2px); } }
 @media (prefers-reduced-motion: reduce) { .hearts.hit { animation: none; } }
-.battle-pause h2 { text-align: center; margin-bottom: 12px; }
+.battle-pause h2 { text-align: center; justify-content: center; margin-bottom: 12px; }
 .battlebar .scoreline { white-space: nowrap; display: grid; justify-items: end; line-height: 1.15; }
 .battlebar .scoreline b { font-size: 17px; }
 .battlebar .scoreline .combo { font-size: 11px; min-height: 13px; }
@@ -1447,6 +1447,15 @@ body[data-phase='run'] main > .stage-wrap.drum-stage.drum-stage { flex: 1 1 0; m
 .ds-line { position: absolute; left: 0; top: 0; width: 3px; border-radius: 99px; background: var(--focus-note); opacity: 0; pointer-events: none; will-change: transform; }
 .ds-line.on { opacity: 0.85; }
 .ds-count { position: absolute; left: 0; top: 0; min-width: 1.3em; line-height: 1.3; text-align: center; border-radius: 99px; background: color-mix(in srgb, var(--paper) 86%, transparent); font-weight: 800; pointer-events: none; } .ds-count:empty { display: none; }
+/* 一時停止のあとの数え：数字は次に叩く音符の上に小さめに。済んだ音は薄く */
+.ds-count.small { font-size: 26px !important; background: var(--paper); box-shadow: 0 0 0 2px var(--focus-note); z-index: 1; }
+.drum-score.again .ds-note.judged { opacity: 0.25; }
+/* 一時停止の札。舞台が低い画面でも収まるように、画面全体に重ねる（下の絵は、少し暗くするだけでぼかさない） */
+.battle-pause.drum-pause { position: fixed; z-index: 100; padding: 12px; backdrop-filter: none; overflow: auto; }
+.drum-pause .card { width: min(380px, 100%); } .drum-pause h2 { margin-bottom: 4px; } .drum-pause .run-tools { gap: 6px 10px; }
+.drum-pause .pause-song { margin: 0 0 14px; color: var(--sub); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drum-pause .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; } .drum-pause .row .primary { grid-column: 1 / -1; }
+.runbar .pausebtn.pausebtn { min-width: 44px; min-height: 42px; justify-content: center; flex: none; }
 /* 見せ方を選ぶ札の絵 */
 .seg button.with-art { display: grid; justify-items: center; gap: 4px; padding-block: 8px; } .seg-art svg { display: block; width: min(96px, 30vw); height: auto; }
 @media (max-width: 599px) { .run-tools > [data-tool='view'] { display: none; } } /* スマホ縦は 1 段に入らないので、始める前の画面で選ぶ */
