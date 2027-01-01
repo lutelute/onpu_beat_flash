@@ -81,7 +81,7 @@ export async function measure(id, { sec = 400, parts = true } = {}) {
 export async function renderSong(id, sec = 60) {
   const { song, chart, b } = await bandFor(id);
   const seconds = Math.min(sec, chart.length);
-  const [l, r] = await renderBand(b, seconds);
+  const [l, r] = await (b.score ? renderLong : renderBand)(b, seconds);
   const bytes = new Uint8Array(l.length * 2);
   const view = new DataView(bytes.buffer);
   for (let i = 0; i < l.length; i++) view.setInt16(2 * i, Math.round(32767 * Math.max(-1, Math.min(1, (l[i] + r[i]) / 2))), true);

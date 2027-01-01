@@ -59,6 +59,18 @@ test('新しい 33 曲：題などが scripts/scores-src.json と同じで、ほ
   assert.equal(new Set([...BOOK, ...FRESH].map((x) => x.title)).size, BOOK.length + FRESH.length);
 });
 
+test('出典：84 曲とも docs/songbook.md の表にあり、もと・条件・作った人が scores-src.json と同じ。CC BY-SA の曲名は、画面にも出す', () => {
+  const src = JSON.parse(readFileSync(new URL('../scripts/scores-src.json', import.meta.url), 'utf8'));
+  const doc = readFileSync(new URL('../docs/songbook.md', import.meta.url), 'utf8');
+  const about = readFileSync(new URL('../src/screens/about.js', import.meta.url), 'utf8');
+  for (const s of src) {
+    const row = doc.split('\n').find((line) => line.startsWith(`| ${s.id} |`)) ?? '';
+    const { title } = ALL.find((x) => x.id === s.id).song;
+    assert.ok(row.includes(`| ${title} |`) && row.includes(`(${s.url})`) && row.includes(`| ${s.lic} | ${s.maker ?? ''} |`), `${s.id}：${row}`);
+    if (s.lic.startsWith('CC BY')) assert.ok(about.includes(title), `${title} が画面の出典に無い`);
+  }
+});
+
 test('時刻：旋律・伴奏・小節の線が、もとの json の秒からずれない（テンポが 50 回より多く変わる曲も）', () => {
   let many = 0;
   for (const { id, song, chart, data } of ALL) {

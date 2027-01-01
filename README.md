@@ -19,7 +19,7 @@
 | 譜読みリズム | 右から流れてくる音符を、縦の線に重なった瞬間に鍵盤で答える。当たると音符の音が鳴る。テンポは演奏しながらダイヤルで変えられる |
 | オトバトル | 降りてくる敵の五線を読み、その音を答えて撃つ。砦に届かれるとハートが減る。ステージの最後はフレーズを持ったボス（左から順に答えると削れる）。外すと少し撃てなくなるので、連打では勝てない。もとの OtoBattle の遊び方（真ん中の砦へ四方から迫る・照準で狙う・面ごとに音部記号や ♯ が増える「だんだん広がる」・音ごとの色分け）も選べる。音符が少しのあいだだけ見える「フラッシュ」表示（ボスのフレーズは 1 音ずつ光る。Space でもう一度見る）もある。難しさは やさしい〜達人 の 4 段階と、答える速さを測って合わせる「おまかせ」。**ボス練習**（5 体から選んですぐに戦う）と **5体連戦**（ハートを引き継ぐ）では、点数の代わりに星を 3 つまで残す **音階**（調ごとに上り・下り・3 度ずつ）と**曲**（内蔵 9 曲か、手持ちの MIDI・楽譜のファイル。倒していくと曲になる）でも戦える。しかけ（フェルマータ・特別な敵・ステージごとに 1 枚選ぶ音楽用語のカード）は設定でオフにできる |
 | リズム練習 | リズム譜（四分〜十六分・付点・シンコペーション・3連符・2拍3連・6連符・休符・タイ）を見て、メトロノームに合わせて叩く。出すリズムは 6 段から選ぶか、八分と 3連符だけのように自分で組み合わせる。お手本のあり・なしと、テンポ（ダイヤル）は、演奏しながらでも変えられる。型ごとの得意・苦手とタイミングのずれが分かる。できなかった型は、カードにして 1 つずつ聴く・叩くをくり返せる |
-| 太鼓ビート | 曲に合わせて、太鼓のまん中（ドン）とふち（カッ）を叩く。流れてくる丸を見て叩くか、打楽器の楽譜を見て叩くかを選べる。権利の切れた 235 曲と、手持ちの MIDI・楽譜のファイル（MusicXML）。やさしい〜達人 の 4 段階で、★が曲ごとの難しさ。曲は、録音した楽器のバンドで鳴る。できなかったリズムはカードで練習できる |
+| 太鼓ビート | 曲に合わせて、太鼓のまん中（ドン）とふち（カッ）を叩く。流れてくる丸を見て叩くか、打楽器の楽譜を見て叩くかを選べる。権利の切れた 268 曲と、手持ちの MIDI・楽譜のファイル（MusicXML）。やさしい〜達人 の 4 段階で、★が曲ごとの難しさ。曲は、録音した楽器のバンドで鳴る。クラシックと行進曲の 84 曲は、原曲の全部のパートが入っている。できなかったリズムはカードで練習できる |
 | 音名当て | 鳴った音の名前。基準の音（ド・ラ）あり／なし、幹音だけ／12音 |
 | 音程当て | 2音の隔たり。上行・下行・同時。間違えたら選んだ音程と聞き比べ |
 | コード聞き取り | メジャー・マイナーからセブンス系まで11種。転回形あり |
@@ -146,7 +146,7 @@ src/
     daily.js         きょうの課題と日付の計算
     progress.js      答えの記録を見て、課題とバッジを数える
     battleLayout.js  オトバトルの並べ方（画面の大きさ → 敵・砦・ボスの大きさと位置、四方からの通り道）。絵とテストが同じ計算を使う
-  data/songbook.js 太鼓ビートの曲集（太鼓ビートを開いたときにだけ読む）
+  data/songbook.js 太鼓ビートの曲集（太鼓ビートを開いたときにだけ読む）。scores.js は全パートの曲の表（長さ・★・大きさの倍率・拍の数え方）で、曲のデータは public/scores/。core/scoreSong.js が曲の形にし、core/bandCuts.js が持つ音を決める
   generators/      生成器。設定と乱数から 1 問ずつ作る
     index.js         約束（Generator / Question）の説明と一覧
     reading.js       譜読み（臨時記号つき）
@@ -210,7 +210,7 @@ src/
   games.js         ゲームの一覧（生成器 × 遊び方）
   main.js          画面の切り替え（#/、#/game/<id>、#/guide、#/stats、#/account、#/about、#/tuner、#/growth）
   sw-template.js   Service Worker の元（ビルドで出力ファイルの一覧を埋めて dist/sw.js にする）
-tests/             生成器・設定・リズム判定・オトバトルの進行・音の高さ・和音・音程（倍音・ビブラート・音律）・なぞって採点のテスト、e2e/ にブラウザの通しのテスト（mic.mjs は偽マイクに WAV を流す。account.mjs は偽のアカウント、account-emu.mjs は Firebase のエミュレータ、share.mjs は釣りすごろくとのログインの共有）。shots/drum.mjs は太鼓ビートの画面を大きさごとに撮る（`node --test tests/shots/drum.mjs`。ふだんのテストには入らない）。shots/drumPause.mjs は一時停止の札と数えを撮る。shots/band.mjs は、太鼓ビートの曲の音の大きさを測る。shots/listen.mjs は曲集の曲を書き出して聞き取りの正しさを測り、shots/drumAudio.mjs は音源の曲の画面を撮る。e2e/audio.mjs は音源の曲の場面だけを流す
+tests/             生成器・設定・リズム判定・オトバトルの進行・音の高さ・和音・音程（倍音・ビブラート・音律）・なぞって採点のテスト、e2e/ にブラウザの通しのテスト（mic.mjs は偽マイクに WAV を流す。account.mjs は偽のアカウント、account-emu.mjs は Firebase のエミュレータ、share.mjs は釣りすごろくとのログインの共有）。shots/drum.mjs は太鼓ビートの画面を大きさごとに撮る（`node --test tests/shots/drum.mjs`。ふだんのテストには入らない）。shots/drumPause.mjs は一時停止の札と数えを撮る。shots/band.mjs は、太鼓ビートの曲の音の大きさを測る。shots/scoresSound.mjs は全パートの曲の大きさ・割れ・無音を測り、shots/scores.mjs はデータの形を、shots/harmony.mjs は旋律と和音のぶつかりを調べ、shots/scoresPlay.mjs は画面で遊んで確かめる。shots/listen.mjs は曲集の曲を書き出して聞き取りの正しさを測り、shots/drumAudio.mjs は音源の曲の画面を撮る。e2e/audio.mjs は音源の曲の場面だけを流す
 scripts/           アイコン・バナーを作る。make-samples.py は楽器の音（public/sounds/）を作る。mic-bench/ はマイクの聞き取りのベンチマーク（本物の録音で確かめる）
 docs/              README の画像、曲集の出典（songbook.md）、楽器の音の出典と作り方（sounds.md）、マイクの聞き取りの結果（mic-bench.md）
 ```
@@ -228,6 +228,7 @@ docs/              README の画像、曲集の出典（songbook.md）、楽器�
 - [VexFlow](https://github.com/vexflow/vexflow) 4.2.5 — MIT License
 - [Bravura](https://github.com/steinbergmedia/bravura)（VexFlow に含まれる音楽記号の字形）— SIL Open Font License 1.1
 - 太鼓ビートの曲集：旋律と和音の多くは kalz2q さんの [gakufu](https://github.com/kalz2q/gakufu)（MIT License）から。一部は [Mutopia Project](https://www.mutopiaproject.org/) の楽譜で確かめた。くわしくは [docs/songbook.md](docs/songbook.md)
+- 太鼓ビートの全パートの曲（`public/scores/`）：Mutopia Project・OpenScore・PDMX の楽譜から。多くはパブリックドメインか CC0。「四季」より 春・冬、G線上のアリア、ワシントン・ポスト、月光 第1・第3楽章は CC BY-SA で、データも同じ条件。野ばら（ウェルナー）は CC BY。1 曲ずつの出典は [docs/songbook.md](docs/songbook.md)
 - 太鼓ビートの曲の楽器の音：MuseScore_General SoundFont（MIT License）から。くわしくは [docs/sounds.md](docs/sounds.md)
 
 このアプリ自体のライセンスは未定（公開する人が決める）。

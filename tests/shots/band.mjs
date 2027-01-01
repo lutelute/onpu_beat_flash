@@ -9,14 +9,15 @@ import { join } from 'node:path';
 import { build, preview } from 'vite';
 import puppeteer from 'puppeteer-core';
 import { BOOK } from '../../src/data/songbook.js';
+import { SCORES } from '../../src/data/scores.js';
 
 const CHROME = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => existsSync(p));
 const PORT = 5396;
 const out = join(process.cwd(), 'node_modules/.shots');
 const outDir = join(out, 'dist-band');
-/** 感じ 10 種から 1 曲ずつ（tests/e2e/smoke.mjs と同じ曲） */
-const TEN = ['radetzky', 'chairo', 'furusato', 'barcarolle', 'yuyake', 'muramatsuri', 'korobeiniki', 'morobito', 'habanera', 'elise'];
-const MORE = ['twinkle', 'jingle', 'joy', 'minuet', 'nacht', 'sakura', 'zuizui', 'hiraita', 'tetsudo', 'entertainer', ...BOOK.filter((_, i) => i % 24 === 3).map((x) => x.id)];
+/** 感じ 10 種から 1 曲ずつ（tests/e2e/smoke.mjs と同じ曲）。全パートの曲は scoresSound.mjs で測る */
+const TEN = ['toysoldier', 'chairo', 'furusato', 'biwako', 'yuyake', 'muramatsuri', 'korobeiniki', 'morobito', 'cielito', 'donau-sazanami'];
+const MORE = ['twinkle', 'jingle', 'sakura', 'zuizui', 'hiraita', 'tetsudo', 'kojo', ...BOOK.filter((x) => !SCORES[x.id]).filter((_, i) => i % 18 === 3).map((x) => x.id)];
 let server;
 let browser;
 let page;

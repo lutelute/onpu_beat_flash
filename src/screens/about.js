@@ -108,6 +108,9 @@ export function mountAbout(root, { life }) {
         h('li', {}, h('b', {}, '太鼓ビートの曲集'), ' — どれも作者の権利が切れた曲か、古い民謡・わらべうたです。旋律と和音の多くは kalz2q さんの gakufu から（MIT License, Copyright (c) 2020 kalz2q。', h('a', { href: 'https://github.com/kalz2q/gakufu', rel: 'noopener', target: '_blank' }, 'github.com/kalz2q/gakufu'),
           '）。クラシックの一部は Mutopia Project の楽譜で確かめました（', h('a', { href: 'https://www.mutopiaproject.org/', rel: 'noopener', target: '_blank' }, 'mutopiaproject.org'),
           '。楽譜を作った方：Rune Zedeler, Chris Sawer, Alejandro Sierra, Coyau, Ying-Chun Liu, jeff covey, Magnus Lewis-Smith, Renato Biolcati Rinaldi, Alexander Brock, Alex O’S）。', h('a', { href: 'https://github.com/lutelute/onpu_beat_flash/blob/main/docs/songbook.md', rel: 'noopener', target: '_blank' }, 'くわしい出典とライセンス')),
+        h('li', {}, h('b', {}, '太鼓ビートの「全パート」の曲'), ' — Mutopia Project・OpenScore・PDMX（データ集は CC BY 4.0）の楽譜から、楽器と強さを直し、長い曲は一部分にして作りました。多くはパブリックドメインか CC0 です。',
+          'CC BY-SA の楽譜から作った曲（データも同じ条件で使えます）：「四季」より 春・「四季」より 冬（CC BY-SA 3.0、匿名）、G線上のアリア（CC BY-SA 3.0、jeff covey）、ワシントン・ポスト（CC BY-SA 3.0、Renato Biolcati Rinaldi）、月光 第1楽章・月光 第3楽章（CC BY-SA 2.5、Mutopia Project の協力者）。',
+          '野ばら（ウェルナー）は CC BY 4.0、Klaus Rettinghaus。', h('a', { href: 'https://github.com/lutelute/onpu_beat_flash/blob/main/docs/songbook.md', rel: 'noopener', target: '_blank' }, '1 曲ずつの出典とライセンス')),
         h('li', {}, h('b', {}, 'MuseScore_General SoundFont'), ' — 太鼓ビートの曲の楽器の音。MIT License, Copyright (c) 2018-2021 S. Christian Collins ほか。', h('a', { href: 'https://github.com/lutelute/onpu_beat_flash/blob/main/docs/sounds.md', rel: 'noopener', target: '_blank' }, 'くわしい出典とライセンス')),
         h('li', {}, 'ほかの音は、ブラウザの Web Audio で作っています。'))),
   );
