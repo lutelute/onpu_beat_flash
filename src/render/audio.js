@@ -11,6 +11,7 @@
 let ac = null;
 let master = null; // 音量
 let bus = null; // 声をまとめるところ（ここから素の音と残響へ）
+let ports = null; // 素の音と残響の入り口（makeChain の dry・wet）
 let volume = 0.7;
 let noiseBuf = null;
 const live = new Set();
@@ -70,7 +71,7 @@ function makeChain(ctx, dest) {
   input.connect(dry).connect(vol);
   input.connect(pre).connect(rev).connect(wet).connect(vol);
   vol.connect(comp).connect(dest);
-  return { input, vol };
+  return { input, vol, dry, wet: pre }; // dry・wet = 楽器ごとに残響の量を変えるとき（render/band.js）の入り口
 }
 
 function noise(ctx) {
@@ -154,6 +155,7 @@ export function ensureAudio() {
     ac = new AC({ latencyHint: 'interactive' });
     const chain = makeChain(ac, ac.destination);
     bus = chain.input;
+    ports = { ctx: ac, dry: chain.dry, wet: chain.wet };
     master = chain.vol;
     master.gain.value = volume;
   }
@@ -178,6 +180,15 @@ function voice(midi, t, d, vel) {
   live.add(v);
   v.oscs[0].onended = () => live.delete(v);
   quietVoice = Math.max(quietVoice, (t + d + v.end) / 2 + TAIL); // 鍵を離してから消えるまでの半分（約 -35 dB）
+}
+
+/** ほかの部品（録音した楽器 render/band.js）の音の出口：いまの音の処理と、素の音・残響の入り口。音を出せなければ null */
+export const soundPorts = () => (ensureAudio() ? ports : null);
+/** ほかの部品の声を、stopAll で止める仲間に入れる。v = { out, oscs, end: 消える時刻 } */
+export function joinVoice(v) {
+  live.add(v);
+  v.oscs[0].onended = () => live.delete(v);
+  quietVoice = Math.max(quietVoice, v.end + TAIL);
 }
 
 /**
@@ -279,14 +290,19 @@ export function playEventsAt(events, t0, vel = 0.8) {
   return last;
 }
 
+/** 手元で音を書き出すときの音の処理（残響と割れ止めは、ふだんと同じもの） */
+export function offlinePorts(seconds, sampleRate = 44100) {
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
+  return { ctx, ...makeChain(ctx, ctx.destination) };
+}
+
 /**
- * 手元で音を書き出す（確かめ用。画面では使わない）。戻り値は左右をまぜた波形
+ * 手元で音を書き出す（確かめ用。画面では使わない）。戻り値は左右をまぜた波形。音ごとの強さ（e.vel）があれば、それを使う
  */
 export async function renderOffline(events, seconds, vel = 0.8, sampleRate = 44100) {
-  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
-  const { input } = makeChain(ctx, ctx.destination);
+  const { ctx, input } = offlinePorts(seconds, sampleRate);
   for (const e of events) {
-    const v = vel / Math.sqrt(Math.max(1, e.midi.length) * 0.75);
+    const v = (e.vel ?? vel) / Math.sqrt(Math.max(1, e.midi.length) * 0.75);
     for (const m of e.midi) pianoVoice(ctx, input, m, e.t, e.d, v);
   }
   const buf = await ctx.startRendering();
@@ -352,6 +368,7 @@ export function restartAudio() {
   }
   ac = null;
   bus = null;
+  ports = null;
   master = null;
   drone = null;
   quietVoice = 0;

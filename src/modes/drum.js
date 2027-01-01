@@ -7,6 +7,8 @@
 import { h, typingInField } from '../ui/dom.js';
 import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
 import { audioReady, audioNow, clickAt, outputDelay, playEventsAt, sfx, stopAll, taikoAt } from '../render/audio.js';
+import { HAS_BAND, bandReady, holdDecoding, loadBand, makeBand } from '../render/band.js';
+import { arrange, instsOf, previewBand } from '../core/arrange.js';
 import { DRUM_LEVELS, drumChart, stars } from '../core/drumChart.js';
 import { makeDrumGame } from '../core/drumGame.js';
 import { withWords } from '../core/drumFlow.js';
@@ -34,6 +36,10 @@ const RATES = [{ id: 0.6, label: '0.6倍' }, { id: 0.8, label: '0.8倍' }, { id:
 const RATE_STEPS = RATES.map(({ id }) => ({ id, label: `${id.toFixed(1)}倍` }));
 const DELAY_STEP = 0.03; // 音の遅れは揺れるので、これより大きく変わったときだけ読み直す（秒）
 
+const BAND_WAIT = 3000; // はじめるを押してから、楽器を待つ長さ（ミリ秒）。間に合わなければ、ピアノの音で始める
+const PREVIEW_WAIT = 1500; // 同じく、試し聞き
+const TONES = [{ id: 'band', label: 'バンド' }, { id: 'piano', label: 'ピアノ' }];
+
 // 曲（song）は曲の札で選ぶので、項目には出さない。パートは読み込んだ曲だけ
 const VIEWS = [{ id: 'lane', label: '流れる丸', art: VIEW_ART.lane }, { id: 'score', label: '楽譜', art: VIEW_ART.score }];
 const FIELDS = () => [
@@ -41,6 +47,7 @@ const FIELDS = () => [
   { key: 'rate', type: 'segmented', label: '速さ', options: RATES, note: '演奏中も変えられます' },
   { key: 'words', type: 'toggle', label: '口で言うリズム', note: '音の下に、ドン・カッを出します' },
   { key: 'music', type: 'toggle', label: '曲を鳴らす', note: 'オフにすると、拍の音だけになります' },
+  ...(HAS_BAND ? [{ key: 'tone', type: 'segmented', label: '曲の音', options: TONES, show: (v) => v.music, note: 'バンドは、録音した楽器の音です。はじめの 1 回だけ、2MB ほど読み込みます' }] : []),
   {
     key: 'offset', type: 'slider', label: 'タイミングの調整', min: -200, max: 200, step: 10,
     format: (v) => (v === 0 ? '0 ミリ秒' : `${v > 0 ? '+' : ''}${v} ミリ秒`),
@@ -86,6 +93,28 @@ export async function mountDrum(root, { game, gen, life, query }) {
     setup();
   };
   const song = () => shelf.song(ms.song);
+
+  // ---------------- 曲の音 ----------------
+  const likesBand = () => HAS_BAND && ms.tone === 'band';
+  let made = null; // いちばん新しい編曲
+  const bandOf = (tune, part) => {
+    if (made?.tune !== tune || made.part !== part) {
+      const chart = drumChart(tune, { part }); // 曲の音は、どの難しさでも同じ
+      const events = arrange(tune, chart, { part });
+      made = { tune, part, music: chart.music, events, insts: instsOf(events) };
+    }
+    return made;
+  };
+  const inTime = (b, ms) => Promise.race([loadBand(b.insts), new Promise((r) => setTimeout(r, ms))]);
+  const preview = async (tune) => {
+    if (!likesBand()) return null;
+    const b = bandOf(tune);
+    if (!bandReady(b.insts)) await inTime(b, PREVIEW_WAIT);
+    const play = makeBand(b.events, b.music, b.insts);
+    return play && { events: previewBand(b.events), play };
+  };
+  // 自動テストから、音を書き出して測れるようにする
+  if (import.meta.env?.DEV || window.__ONPU_E2E__) window.__checkBand = async (...a) => (await import('../render/bandCheck.js')).checkBand(...a);
   open();
 
   // ---------------- 始める前 ----------------
@@ -114,6 +143,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
             h('span', {}, `♩ = ${Math.round(chart.bpm * ms.rate)}`))),
         h('button', { type: 'button', class: 'btn songpick-open', onclick: pick }, h('span', { class: 'ico', html: icon('song') }), '曲を選ぶ'),
         h('div', { class: 'song-own' }, load));
+      if (likesBand() && ms.music) loadBand(bandOf(s, partOf(ms)).insts); // 先に読み始める
     };
     // 読み込んだら、その曲にして画面ごと作り直す（曲を選ぶ画面を開いていれば、いっしょに閉じる）
     const loaded = (s) => {
@@ -124,7 +154,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
     const load = importButton({ L, onSong: loaded, cls: 'btn small' });
     dropSongs({ L, onSong: loaded });
     const pick = () => openSongPicker({
-      life: L, shelf, level: gs.level, current: () => ms.song,
+      life: L, shelf, level: gs.level, current: () => ms.song, band: preview,
       onPick: (id) => { if (id !== ms.song) saveMode({ song: id, part: 'auto' }); },
       // 曲が替わると、項目（叩くパート）と自己ベストも変わるので、画面ごと作り直す
       onClose: () => {
@@ -159,12 +189,27 @@ export async function mountDrum(root, { game, gen, life, query }) {
   async function run() {
     const L = life.child();
     phase('run');
-    root.replaceChildren(h('p', { class: 'lead center' }, '準備しています…'));
+    const wait = h('p', { class: 'lead center', role: 'status' }, '準備しています…');
+    root.replaceChildren(wait);
     const sound = await audioReady();
     if (!L.alive) return;
     const clock = sound ? audioNow : () => performance.now() / 1000;
     const tune = song();
     const part = partOf(ms);
+    // 楽器：読めなければ、いままでのピアノの音で。曲の途中では替えない
+    let band = null;
+    if (sound && ms.music && likesBand()) {
+      const b = bandOf(tune, part);
+      if (!bandReady(b.insts)) {
+        wait.textContent = '楽器を用意しています…';
+        await inTime(b, BAND_WAIT);
+        if (!L.alive) return;
+      }
+      const play = makeBand(b.events, b.music, b.insts);
+      if (play) band = { play, events: b.events };
+    }
+    holdDecoding(true);
+    L.signal.addEventListener('abort', () => holdDecoding(false), { once: true });
     const chartOf = (level) => drumChart(tune, { level, part });
     const chart = chartOf(gs.level); // 曲・小節線・長さは、難しさを変えても同じ
     const count = countIn(chart, tune);
@@ -260,8 +305,8 @@ export async function mountDrum(root, { game, gen, life, query }) {
     );
 
     // 鳴らすもの：少し先まで、順に予約する
-    const take = cueQueue(makeCues(chart, count), time);
-    const room = voiceLimit();
+    const take = cueQueue(makeCues(band ? { ...chart, music: band.events } : chart, count), time);
+    const room = band ? voiceLimit({ all: 34, back: 30 }) : voiceLimit(); // 編曲は 28 まで。余韻や、遅れて重なったときのため
     const schedule = (now) => {
       for (const c of take(now + AHEAD)) {
         if (!sound) continue;
@@ -269,8 +314,10 @@ export async function mountDrum(root, { game, gen, life, query }) {
         if (c.type === 'count') clickAt(at, c.accent);
         else if (c.type === 'beat') { if (!ms.music) clickAt(at, c.accent); }
         else if (ms.music && at > now - 0.1) {
-          const d = Math.min(4, time(c.s + c.d) - at);
-          if (room(at, at + d, c.main)) playEventsAt([{ midi: c.midi, t: 0, d }], at, c.main ? 0.5 : 0.26);
+          const d = Math.min(band ? 8 : 4, time(c.s + c.d) - at);
+          if (!room(at, at + d, c.main)) continue;
+          if (band) band.play(c, at, d);
+          else playEventsAt([{ midi: c.midi, t: 0, d }], at, c.main ? 0.5 : 0.26);
         }
       }
     };
@@ -294,6 +341,7 @@ export async function mountDrum(root, { game, gen, life, query }) {
     if (import.meta.env?.DEV || window.__ONPU_E2E__) {
       window.__drum = {
         game: play,
+        tone: band ? 'band' : 'piano',
         press: (kind) => { press(kind); pad.flash(kind); },
         now: judgeNow,
         shown: () => lane.shown(), // いちばん新しい判定の見せ方（core/drumHit.js の hitLook）
