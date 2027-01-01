@@ -17,7 +17,7 @@ function knownStats(gen, space = gen.space) {
 export function mountStats(root, { life }) {
   const draw = () => {
     const g = globalSettings();
-    const ears = ['rhythmPattern', 'pitch', 'interval', 'chord'].flatMap((id) => {
+    const ears = ['rhythmPattern', 'drum', 'pitch', 'interval', 'chord'].flatMap((id) => {
       const gen = GENERATORS[id];
       return (gen.spaces ?? [{ id: gen.space, title: gen.title }]).map((sp) => earSection(gen, sp, g.naming));
     });

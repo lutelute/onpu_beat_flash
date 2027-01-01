@@ -1,0 +1,385 @@
+// 太鼓ビート：曲に合わせて、流れてくる音が丸に重なった瞬間に太鼓を叩く
+// 譜面は core/drumChart.js、判定・点・ゲージは core/drumGame.js、数えと結果のまとめは core/drumRun.js、レーンは render/drumLane.js、太鼓は ui/drumPad.js
+//
+// 時刻は「曲のもとの速さでの秒」s で持ち、速さ（rate）は core/tempoMap.js で掛ける。
+// 音は鳴らしてから耳に届くまで outputDelay() だけ遅れるので、画面も判定も「いま聞こえている音」に合わせる（なぞって採点と同じ）。
+// 「タイミングの調整」は、その遅れを引いたうえで残るずれ（叩き方のくせや、ブラウザの教えない遅れ）
+import { h, typingInField } from '../ui/dom.js';
+import { getSettings, saveSettings, globalSettings, recordAnswer, getRecord, offerRecord } from '../core/store.js';
+import { audioReady, audioNow, clickAt, outputDelay, playEventsAt, sfx, stopAll, taikoAt } from '../render/audio.js';
+import { DRUM_LEVELS, drumChart, stars } from '../core/drumChart.js';
+import { makeDrumGame } from '../core/drumGame.js';
+import { withWords } from '../core/drumFlow.js';
+import { CLEARED, FULL_COMBO, addOffset, bestKey, cardTempo, countIn, cueQueue, doneKey, headline, makeCues, summarize, voiceLimit, wrongSide } from '../core/drumRun.js';
+import { missedCells } from '../core/review.js';
+import { makeTempo } from '../core/tempoMap.js';
+import { cardOf } from '../generators/rhythmPattern.js';
+import { HOW_ART, VIEW_ART } from '../art/drumViews.js';
+import { crowdPicture } from '../art/drumCrowd.js';
+import { makeDrumLane } from '../render/drumLane.js';
+import { makeDrumScore } from '../render/drumScore.js';
+import { drumPad } from '../ui/drumPad.js';
+import { icon } from '../ui/icons.js';
+import { runTools } from '../ui/runTools.js';
+import { dropSongs, importButton } from '../ui/songImport.js';
+import { openSongPicker } from '../ui/songPicker.js';
+import { toast } from '../ui/toast.js';
+import { liveSteps, phase, resultScreen, setupScreen, shareButton } from './common.js';
+import { loadShelf } from './drumSongs.js';
+import { rhythmCards } from './rhythmCards.js';
+import { readShared } from './share.js';
+import { AHEAD, BPM } from './tapCommon.js';
+
+const RATES = [{ id: 0.6, label: '0.6倍' }, { id: 0.8, label: '0.8倍' }, { id: 1, label: 'ふつう' }, { id: 1.2, label: '1.2倍' }];
+const RATE_STEPS = RATES.map(({ id }) => ({ id, label: `${id.toFixed(1)}倍` }));
+const DELAY_STEP = 0.03; // 音の遅れは揺れるので、これより大きく変わったときだけ読み直す（秒）
+
+// 曲（song）は曲の札で選ぶので、項目には出さない。パートは読み込んだ曲だけ
+const VIEWS = [{ id: 'lane', label: '流れる丸', art: VIEW_ART.lane }, { id: 'score', label: '楽譜', art: VIEW_ART.score }];
+const FIELDS = () => [
+  { key: 'view', type: 'segmented', label: '見せ方', options: VIEWS },
+  { key: 'rate', type: 'segmented', label: '速さ', options: RATES, note: '演奏中も変えられます' },
+  { key: 'words', type: 'toggle', label: '口で言うリズム', note: '音の下に、ドン・カッを出します' },
+  { key: 'music', type: 'toggle', label: '曲を鳴らす', note: 'オフにすると、拍の音だけになります' },
+  {
+    key: 'offset', type: 'slider', label: 'タイミングの調整', min: -200, max: 200, step: 10,
+    format: (v) => (v === 0 ? '0 ミリ秒' : `${v > 0 ? '+' : ''}${v} ミリ秒`),
+    note: 'いつも「遅め」と出るならプラスへ（Bluetooth のイヤホンは音が遅れがち）',
+  },
+];
+const partOf = (ms) => (/^p\d+$/.test(ms.part) ? Number(ms.part.slice(1)) : undefined);
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const starText = (n) => `★${n}`;
+
+export async function mountDrum(root, { game, gen, life, query }) {
+  let gs = getSettings('gen', gen.id, gen.defaults, gen.fields);
+  let ms = getSettings('mode', game.id, game.modeDefaults, FIELDS);
+  const shared = readShared(query, { gen, game, modeFields: FIELDS });
+  if (shared) ({ gs, ms } = shared);
+  const saveGen = (p) => saveSettings('gen', gen.id, (gs = { ...gs, ...p }));
+  const saveMode = (p) => saveSettings('mode', game.id, (ms = { ...ms, ...p }));
+
+  phase('setup');
+  let shelf = null;
+  const open = async () => {
+    root.replaceChildren(h('p', { class: 'lead center', role: 'status' }, '曲を読み込んでいます…'));
+    try {
+      shelf = await loadShelf();
+    } catch {
+      if (life.alive) {
+        root.replaceChildren(
+          h('p', { class: 'notice' }, '曲を読み込めませんでした。つながりを確かめて、もう一度試してください。'),
+          h('button', { class: 'btn primary', onclick: open }, 'もう一度読み込む'));
+      }
+      return;
+    }
+    if (!life.alive) return;
+    if (!shelf.has(ms.song)) {
+      if (shared) toast('リンクの曲が見つからないので、はじめの曲で開きます');
+      ms = { ...ms, song: game.modeDefaults.song, part: 'auto' };
+    }
+    if (!shelf.song(ms.song).parts[partOf(ms) ?? 0]) ms = { ...ms, part: 'auto' };
+    if (shared) {
+      saveGen({});
+      saveMode({});
+    }
+    setup();
+  };
+  const song = () => shelf.song(ms.song);
+  open();
+
+  // ---------------- 始める前 ----------------
+  function setup(picking = false) {
+    const L = life.child();
+    const card = h('section', { class: 'card song-card', 'aria-label': '曲' });
+    const fields = () => {
+      const s = song();
+      const part = s.own && s.parts.length > 1 ? [{
+        key: 'part', type: 'select', label: '叩くパート',
+        options: [{ id: 'auto', label: `おまかせ（${s.parts[s.main].name}）` }, ...s.parts.map((p, i) => ({ id: `p${i}`, label: `${p.name}（${p.notes.length}音）` }))],
+      }] : [];
+      const [view, ...more] = FIELDS();
+      return [view, ...part, ...more];
+    };
+    const drawCard = () => {
+      const s = song();
+      const chart = drumChart(s, { level: gs.level, part: partOf(ms) });
+      card.replaceChildren(
+        h('div', { class: 'song-now' },
+          h('b', { class: 'song-title' }, s.title),
+          h('small', {}, s.note),
+          h('div', { class: 'song-facts' },
+            h('span', { class: 'song-stars', 'aria-label': `むずかしさ ${chart.stars}` }, starText(chart.stars)),
+            h('span', {}, fmtTime(chart.length / ms.rate)),
+            h('span', {}, `♩ = ${Math.round(chart.bpm * ms.rate)}`))),
+        h('button', { type: 'button', class: 'btn songpick-open', onclick: pick }, h('span', { class: 'ico', html: icon('song') }), '曲を選ぶ'),
+        h('div', { class: 'song-own' }, load));
+    };
+    // 読み込んだら、その曲にして画面ごと作り直す（曲を選ぶ画面を開いていれば、いっしょに閉じる）
+    const loaded = (s) => {
+      saveMode({ song: s.id, part: 'auto' });
+      L.end();
+      setup();
+    };
+    const load = importButton({ L, onSong: loaded, cls: 'btn small' });
+    dropSongs({ L, onSong: loaded });
+    const pick = () => openSongPicker({
+      life: L, shelf, level: gs.level, current: () => ms.song,
+      onPick: (id) => { if (id !== ms.song) saveMode({ song: id, part: 'auto' }); },
+      // 曲が替わると、項目（叩くパート）と自己ベストも変わるので、画面ごと作り直す
+      onClose: () => {
+        L.end();
+        setup();
+        root.querySelector('.songpick-open').focus({ preventScroll: true });
+      },
+    });
+    setupScreen({
+      root, game, gen, modeFields: fields, L, modeFirst: true, modeTitle: '遊び方', genTitle: '譜面',
+      get: () => ({ gs, ms }),
+      set: (p) => {
+        if (p.gs) saveGen(p.gs);
+        if (p.ms) saveMode(p.ms);
+        drawCard();
+      },
+      info: () => {
+        const r = getRecord(bestKey(ms.song, gs.level, ms.rate, ms.part));
+        return `自己ベスト（この曲・難しさ・速さ）: ${r == null ? 'まだ記録なし' : `${r.toLocaleString('ja-JP')} 点`}`;
+      },
+      noShare: () => (song().own ? '読み込んだ曲は、この端末の中だけにあるので共有できません' : ''),
+      onStart: run,
+    });
+    drawCard();
+    root.querySelector('.lead').after(
+      h('div', { class: 'drum-how' }, h('span', { html: HOW_ART }), h('p', {}, '太鼓のまん中を叩くと「ドン」、ふちを叩くと「カッ」。')),
+      card);
+    if (picking) pick();
+  }
+
+  // ---------------- 叩く ----------------
+  async function run() {
+    const L = life.child();
+    phase('run');
+    root.replaceChildren(h('p', { class: 'lead center' }, '準備しています…'));
+    const sound = await audioReady();
+    if (!L.alive) return;
+    const clock = sound ? audioNow : () => performance.now() / 1000;
+    const tune = song();
+    const part = partOf(ms);
+    const chartOf = (level) => drumChart(tune, { level, part });
+    const chart = chartOf(gs.level); // 曲・小節線・長さは、難しさを変えても同じ
+    const count = countIn(chart, tune);
+    const offset = ms.offset / 1000;
+    const level0 = gs.level;
+    const rate0 = ms.rate;
+    let changed = false; // 途中で難しさか速さを変えたか
+    let ended = false;
+    const log = []; // { cell, grade, dt, given }
+
+    // 時計：曲の秒 s ⇔ 音の時計の秒。数え始めを 0 拍めに置く（数えのあいだに速さを変えても、数字が飛ばないように）
+    const tempo = makeTempo(60 * ms.rate, clock() + 0.5);
+    const time = (s) => tempo.time(s - count.from);
+    const songAt = (t) => tempo.beat(t) + count.from;
+    let lag = sound ? outputDelay() : 0; // 鳴らした音が聞こえるまで
+    const readLag = () => {
+      const d = sound ? outputDelay() : 0;
+      if (Math.abs(d - lag) > DELAY_STEP) lag = d;
+    };
+    // 音の時計は、とびとびに進むブラウザがある。画面の動きは、コマの時計を音の時計に少しずつ寄せて使う
+    let drift = null;
+    const smooth = () => {
+      const p = performance.now() / 1000;
+      const d = clock() - p;
+      drift = drift == null || Math.abs(d - drift) > 0.06 ? d : drift + (d - drift) * 0.06;
+      return p + drift;
+    };
+    const judgeNow = () => clock() - lag - offset;
+
+    const first = withWords(chart.notes);
+    const play = makeDrumGame({ notes: first, time, level: gs.level });
+    // 見せるもの（流れる丸か楽譜）。口は同じで、途中で替えられる（曲・判定・点は替わらない）
+    const barSec = chart.perBar * (chart.beats.length > 1 ? chart.beats[1] - chart.beats[0] : 60 / chart.bpm);
+    const waiting = () => [...play.singles.filter((n) => !n.judged).map((n) => n.item), ...play.rolls.map((r) => r.item)].sort((a, b) => a.s - b.s);
+    let lane = null;
+    let V = null; // いまの見せ方の寿命
+    const look = () => {
+      V?.end();
+      V = L.child();
+      lane = ms.view === 'score' ? makeDrumScore({ L: V, chart }) : makeDrumLane({ L: V, barSec, phrases: chart.phrases });
+      lane.load(waiting());
+    };
+    look();
+
+    const press = (kind) => {
+      if (ended) return;
+      const r = play.press(kind, judgeNow());
+      if (sound) taikoAt(kind, audioNow(), { big: !!(r?.both || (r?.grade && r.grade !== 'miss' && r.note.item.big)) });
+      if (r?.roll) lane.rolled();
+      else if (r?.grade) judged(r);
+    };
+    const pad = drumPad({ L, onHit: press });
+    const judged = (r) => {
+      const { cell } = r.note.item;
+      const row = { cell, grade: r.grade, dt: r.dt, given: r.note.given };
+      log.push(row);
+      lane.judged(r);
+      if (cell && !wrongSide(row)) recordAnswer(gen.space, cell, { ok: r.grade !== 'miss', ms: r.grade !== 'miss' ? Math.abs(r.dt) * 1000 + 1 : undefined });
+    };
+
+    // 演奏しながら変えるもの
+    const tools = runTools({ L, items: [
+      ...liveSteps(gen, { get: () => gs, set: (p) => {
+        saveGen(p);
+        changed = true;
+        // 見えている音は変えない。連打の途中で切り替わるところなら、その連打が終わってから
+        let from = songAt(clock() - lag) + lane.ahead() + 0.1;
+        for (const r of play.rolls) if (r.item.s < from && r.item.end > from) from = r.item.end + 0.1;
+        const next = withWords(chartOf(p.level).notes);
+        play.swap(next, from, p.level);
+        lane.load(waiting());
+      } }).map((it) => ({ ...it, main: true })),
+      { id: 'rate', type: 'step', label: '速さ', options: RATE_STEPS, get: () => ms.rate, set: (rate) => {
+        saveMode({ rate });
+        changed = true;
+        tempo.set(60 * rate, clock() + AHEAD);
+        play.retime();
+      } },
+      { id: 'view', type: 'switch', label: '見せ方', on: '楽譜', off: '丸', get: () => ms.view === 'score', set: (on) => {
+        saveMode({ view: on ? 'score' : 'lane' });
+        const old = lane.el;
+        look();
+        old.replaceWith(lane.el);
+      } },
+    ] });
+    root.replaceChildren(
+      h('div', { class: 'runbar' },
+        h('div', { class: 'progress drum-title' }, tune.title), tools.el,
+        h('button', { class: 'btn ghost small', onclick: () => finish(false) }, 'やめる', h('kbd', {}, 'Esc'))),
+      h('div', { class: 'stage-wrap drum-stage', dataset: { tone: 'drum' } }, lane.el),
+      pad.el,
+    );
+
+    // 鳴らすもの：少し先まで、順に予約する
+    const take = cueQueue(makeCues(chart, count), time);
+    const room = voiceLimit();
+    const schedule = (now) => {
+      for (const c of take(now + AHEAD)) {
+        if (!sound) continue;
+        const at = time(c.s);
+        if (c.type === 'count') clickAt(at, c.accent);
+        else if (c.type === 'beat') { if (!ms.music) clickAt(at, c.accent); }
+        else if (ms.music && at > now - 0.1) {
+          const d = Math.min(4, time(c.s + c.d) - at);
+          if (room(at, at + d, c.main)) playEventsAt([{ midi: c.midi, t: 0, d }], at, c.main ? 0.5 : 0.26);
+        }
+      }
+    };
+
+    let raf = 0;
+    const frame = () => {
+      if (!L.alive || ended) return;
+      raf = requestAnimationFrame(frame);
+      readLag();
+      schedule(clock());
+      play.sweep(judgeNow()).forEach(judged);
+      const now = songAt(smooth() - lag);
+      const left = count.beats.findLast((b) => now >= b.s)?.left ?? 0;
+      lane.draw({ now, game: play, bars: chart.bars, beats: chart.beats, length: chart.length, words: ms.words, count: now < count.end ? left : 0 });
+      if (judgeNow() > time(chart.length) + 0.5) finish(true);
+    };
+    raf = requestAnimationFrame(frame);
+    L.signal.addEventListener('abort', () => cancelAnimationFrame(raf), { once: true });
+
+    // 自動テストから、叩く時刻を覗けるようにする（rhythmCards.js と同じ）
+    if (import.meta.env?.DEV || window.__ONPU_E2E__) {
+      window.__drum = {
+        game: play,
+        press: (kind) => { press(kind); pad.flash(kind); },
+        now: judgeNow,
+        seen: () => songAt(clock() - lag) + lane.ahead(), // いま見えている終わり（曲の秒）
+        rollNow: () => play.rolls.some((r) => judgeNow() >= time(r.item.s) && judgeNow() <= time(r.item.end)),
+      };
+    }
+    L.on(window, 'keydown', (e) => {
+      if (e.key === 'Escape' && !typingInField(e) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) finish(false);
+    });
+    L.on(document, 'visibilitychange', () => {
+      if (document.hidden) finish(false, '画面を離れたので止めました。');
+    });
+
+    function finish(completed, note) {
+      if (ended) return;
+      if (completed) play.sweep(Infinity).forEach(judged);
+      ended = true;
+      stopAll();
+      L.end();
+      const score = play.score();
+      if (!completed && !score.judged && !score.rollHits) { // まだ何も叩いていない
+        setup();
+        if (note) root.prepend(h('p', { class: 'notice' }, note));
+        return;
+      }
+      result({ tune, chart, log, score, completed, note, changed, level: level0, rate: rate0, heardLag: lag });
+    }
+  }
+
+  // ---------------- 結果 ----------------
+  function result({ tune, chart, log, score, completed, note, changed, level, rate, heardLag }) {
+    const L = life.child();
+    const { tally, points, cleared } = score;
+    const full = completed && score.judged > 0 && !tally.miss;
+    const counts = completed && !changed;
+    const key = bestKey(tune.id, level, rate, ms.part);
+    const isNew = counts && points > 0 && offerRecord(key, points);
+    if (counts && (cleared || full)) offerRecord(doneKey(tune.id, level), full ? FULL_COMBO : CLEARED);
+    if (completed && globalSettings().sound) sfx(cleared || full ? 'fanfare' : 'ok');
+    const sum = summarize(log);
+    const missed = missedCells(sum.rhythm).filter((id) => cardOf(id));
+    const best = getRecord(key);
+    const offset0 = ms.offset; // この回の調整（下のボタンで変わる前）
+    const fix = addOffset(offset0, sum.lean) - offset0;
+    const leanRow = fix ? () => {
+      const sign = fix > 0 ? '+' : '−';
+      const btn = h('button', { type: 'button', class: 'btn small', onclick: () => {
+        saveMode({ offset: offset0 + fix });
+        btn.disabled = true;
+        btn.textContent = `調整に入れました（いま ${ms.offset > 0 ? '+' : ''}${ms.offset} ミリ秒）`;
+      } }, `調整に入れる（${sign}${Math.abs(fix)} ミリ秒）`);
+      return h('div', { class: 'lean-row' }, h('p', {}, `いつも ${Math.abs(sum.lean)} ミリ秒ほど${sum.lean > 0 ? '遅め' : '早め'}です`), btn);
+    } : null;
+    const levelText = changed ? '途中で変更' : `${DRUM_LEVELS[level].label} ${starText(stars(tune, level, partOf(ms)))}`;
+    resultScreen({
+      root, L, pass: completed && (cleared || full), art: crowdPicture,
+      title: headline({ completed, misses: tally.miss, judged: score.judged, cleared, gauge: score.gauge }),
+      sub: [tune.title, levelText, !changed && rate !== 1 ? `${rate}倍` : ''].filter(Boolean).join('・'),
+      badge: isNew ? '自己ベスト更新' : null,
+      tiles: [
+        ['点', points.toLocaleString('ja-JP'), 'wide'],
+        ['正確さ', `${score.accuracy}%`, `third ${score.accuracy >= 90 ? 'ok' : ''}`],
+        ['最大コンボ', `${score.maxStreak}`, 'third'],
+        ['連打', `${score.rollHits}`, 'third'],
+        ['Perfect', `${tally.perfect}`, 'dim'],
+        ['Great', `${tally.great}`, 'dim'],
+        ['Good', `${tally.good}`, 'dim'],
+        ['Miss', `${tally.miss}`, tally.miss ? 'ng' : 'dim'],
+      ],
+      body: [note ? h('p', { class: 'notice' }, note) : null, leanRow].filter(Boolean),
+      primary: ['もう一度', run],
+      review: missed.length ? {
+        life,
+        label: `できなかったリズムをカードで練習（${missed.length}枚）`,
+        note: '聴く・叩く　→',
+        open: (back) => rhythmCards({
+          root, life, back, sets: [{ id: 'missed', label: 'できなかったリズム', ids: missed }],
+          // カードの「調整」は、音の遅れを引く前の時刻から引く（tap と同じ）ので、遅れも足して渡す
+          ms: { pads: true, bpm: cardTempo(chart.bpm * rate, BPM), offset: offset0 + Math.round(heardLag * 1000) },
+          mean: sum.hits >= 8 ? sum.mean : null,
+        }),
+      } : null,
+      secondary: [['曲を選ぶ', () => setup(true)], ['設定を変える', () => setup()]],
+      foot: [
+        h('span', {}, changed ? '途中で難しさか速さを変えたので、自己ベストには入りません' : `自己ベスト: ${best == null ? '—' : `${best.toLocaleString('ja-JP')} 点`}`),
+        tune.own ? null : shareButton(game, gs, ms, null),
+      ],
+    });
+  }
+}

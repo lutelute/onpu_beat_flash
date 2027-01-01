@@ -7,8 +7,9 @@ import { mountRhythm } from './modes/rhythm.js';
 import { mountTap } from './modes/tap.js';
 import { mountBattle } from './modes/battle.js';
 import { mountSing } from './modes/sing.js';
+import { mountDrum } from './modes/drum.js';
 
-export const MODES = { flash: mountFlash, quiz: mountQuiz, rhythm: mountRhythm, tap: mountTap, battle: mountBattle, sing: mountSing };
+export const MODES = { flash: mountFlash, quiz: mountQuiz, rhythm: mountRhythm, tap: mountTap, battle: mountBattle, sing: mountSing, drum: mountDrum };
 
 export const GROUPS = [
   { id: 'read', icon: 'eye', title: '読む' },
@@ -53,6 +54,13 @@ export const GAMES = [
     title: 'リズム練習', brief: 'リズム譜に合わせて叩く',
     lead: 'リズム譜を見て、メトロノームに合わせて音符のところで叩きます。画面のビートパッドや MIDI 鍵盤でも叩けます。',
     modeDefaults: { bpm: 80, count: 'n8', pads: true, listen: true, metronome: true, offset: 0 },
+  },
+  {
+    id: 'drum', group: 'beat', mode: 'drum', gen: 'drum', icon: 'drum',
+    title: '太鼓ビート', brief: '知っている曲で、ドンとカッ',
+    lead: '曲に合わせて、流れてくる音が丸に重なった瞬間に太鼓を叩きます。長い帯は連打。楽譜を見て叩くこともできます。',
+    midiTip: '鍵盤は 白鍵 = ドン、黒鍵 = カッ。パッドは キック・スネア = ドン、ハット = カッ',
+    modeDefaults: { view: 'lane', song: 'twinkle', part: 'auto', rate: 1, words: true, music: true, offset: 0 },
   },
   {
     id: 'pitch', group: 'ear', mode: 'quiz', gen: 'pitch', icon: 'pitch',

@@ -440,6 +440,36 @@ export function drumAt(kind, t, vel = 1) {
   }
 }
 
+/**
+ * 太鼓の 1 打（太鼓ビート）。kind = 'don'（面：低い胴の音）・'ka'（ふち：木の乾いた音）。時刻 t は audioNow の時計
+ * 胴は 150 Hz ほどから 60 Hz ほどへすばやく下がる正弦波。小さなスピーカーでも聞こえるように、上の音を少しだけ重ねる
+ */
+export function taikoAt(kind, t, { big = false } = {}) {
+  if (!ensureAudio()) return;
+  const at = Math.max(t, ac.currentTime);
+  const k = big ? 1.2 : 1;
+  if (kind === 'ka') {
+    tone(1450, at, { d: 0.05 * k, peak: 0.34 * k, type: 'triangle' });
+    tone(2150, at, { d: 0.03 * k, peak: 0.12 * k });
+    noiseHit(at, { f: 2600, q: 1.1, d: 0.018, peak: 0.2 * k });
+    return;
+  }
+  const d = big ? 0.36 : 0.25;
+  for (const [from, to, peak] of [[150, 60, 0.62], [290, 130, 0.17]]) {
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.frequency.setValueAtTime(from, at);
+    o.frequency.exponentialRampToValueAtTime(to, at + 0.09);
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(peak * k, at + 0.003);
+    g.gain.setTargetAtTime(0, at + 0.02, d / 4);
+    o.connect(g).connect(bus);
+    o.start(at);
+    o.stop(at + d * 1.6);
+  }
+  noiseHit(at, { f: 950, q: 0.7, d: 0.02, peak: 0.24 * k });
+}
+
 /** 雑音を帯域で絞った短い音（効果音用） */
 function noiseHit(t, { f, q = 1, d = 0.08, peak = 0.2, type = 'bandpass' }) {
   const src = ac.createBufferSource();

@@ -61,6 +61,11 @@ const DRAW = {
       + '<path class="sc-line sc-sweep" d="M15 3V27"/>';
   },
 
+  // 塗った丸（ドン）と輪（カッ）が流れてきて、太鼓の面に重なると光る
+  drum: () => '<path class="sc-lane" d="M0 13H104V39H0Z"/><circle class="sc-skin" cx="24" cy="26" r="17.5"/>'
+    + `<g class="sc-flow">${[0, 1, 2, 3, 4, 5].map((k) => at(24 + k * 26, 26, '', k % 3 === 1 ? '<circle class="sc-loop" r="6"/>' : '<circle class="sc-tone" r="8"/>')).join('')}</g>`
+    + [0, 1, 2].map((i) => at(24, 26, 'sc-ring3', '<circle class="sc-hoop" r="13"/>', i)).join(''),
+
   // 音が鳴る → 名前を当てる
   pitch: (name) => '<path class="sc-tone" d="M12 21H19L28 13V39L19 31H12Z"/>'
     + ['M33 20Q38 26 33 32', 'M39 16Q47 26 39 36', 'M45 12Q56 26 45 40'].map((d, i) => `<path class="sc-wave" style="--i:${i}" d="${d}"/>`).join('')

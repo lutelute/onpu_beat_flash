@@ -2,7 +2,7 @@
 //
 // Field = { key, type, label, note?, show?(s), ... }
 //   multi     { options:[{id,label,hint?}], min? }   いくつでも選べる札
-//   segmented { options:[{id,label}] }               1 つ選ぶ札
+//   segmented { options:[{id,label,art?}] }          1 つ選ぶ札（art = 名前の上に出す絵の SVG）
 //   select    { options:[{id,label}] }
 //   toggle    {}
 //   slider    { min, max, step, format(v) }
@@ -78,8 +78,8 @@ export function settingsForm({ fields, presets, values, onChange, after = {} }) 
         return h('div', { class: `seg${list ? ' seg-list' : grid ? ' seg-grid' : ''}`, role: 'radiogroup', 'aria-label': f.label }, f.options.map((o) =>
           h('button', {
             type: 'button', role: 'radio', 'aria-checked': String(cur === o.id), dataset: { fk: f.key, oid: o.id },
-            class: cur === o.id ? 'on' : '', onclick: () => set({ [f.key]: o.id }),
-          }, o.label)));
+            class: `${cur === o.id ? 'on' : ''}${o.art ? ' with-art' : ''}`, onclick: () => set({ [f.key]: o.id }),
+          }, o.art ? h('span', { class: 'seg-art', 'aria-hidden': 'true', html: o.art }) : null, o.label)));
       }
       case 'select':
         return h('select', { dataset: { fk: f.key }, 'aria-label': f.label, onchange: (e) => set({ [f.key]: e.target.value }) },

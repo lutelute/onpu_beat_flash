@@ -35,6 +35,8 @@ const DRAW = {
   account: () => svg(`<circle cx="24" cy="17" r="7.5"/><path d="M9 41 C9 31.5 15.5 27.5 24 27.5 C32.5 27.5 39 31.5 39 41"/>`),
   // メトロノーム（リズム練習）
   tap: () => svg(`<path d="M17 41 L21 8 H27 L31 41 Z"/><path d="M12 41 H36"/><path d="M24 33 L35 14" stroke-width="2.8"/><circle cx="31.6" cy="19.8" r="2.6" fill="currentColor" stroke="none"/>`),
+  // 太鼓とばち（太鼓ビート）
+  drum: () => svg(`<ellipse cx="24" cy="23" rx="16" ry="7"/><path d="M8 23 V34 C8 38 15 41 24 41 C33 41 40 38 40 34 V23"/><path d="M12 6 L21 20 M36 6 L27 20" stroke-width="2.8"/><path d="M14 33 v.1 M24 35.5 v.1 M34 33 v.1" stroke-width="3.6"/>`),
   // 目（読む）・耳（聴く）
   eye: () => svg(`<path d="M5 24 C11 14 17 10.5 24 10.5 C31 10.5 37 14 43 24 C37 34 31 37.5 24 37.5 C17 37.5 11 34 5 24 Z"/><circle cx="24" cy="24" r="6.2" fill="currentColor" stroke="none"/>`),
   ear: () => svg(`<path d="M13 20 A11.5 11.5 0 0 1 36 20 C36 28 28.5 29 28 35.5 A6 6 0 0 1 17.5 39"/><path d="M19 20.5 A5.5 5.5 0 0 1 30 20.5 C30 25 24.5 25 24 29.5"/>`),
