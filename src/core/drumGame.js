@@ -76,7 +76,7 @@ export function makeDrumGame({ notes, time, level = 'normal' }) {
         return { both: true };
       }
       wait = null;
-      const roll = rolls.find((r) => t >= time(r.item.s) - ROLL_EARLY && t <= time(r.item.end));
+      const roll = rolls.find((r) => t >= (r.from == null ? time(r.item.s) - ROLL_EARLY : time(r.from)) && t <= time(r.item.end));
       if (roll) {
         roll.hits++;
         rollHits++;
@@ -94,6 +94,16 @@ export function makeDrumGame({ notes, time, level = 'normal' }) {
     /** 流れる速さを変えた：まだの音の時刻と判定の幅を決め直す */
     retime() {
       for (const n of singles) if (!n.judged) place(n);
+    },
+    /**
+     * 一時停止のあと、少し前から流し直す（時計を置き直してから呼ぶ）。s = 止めるまでに判定した、曲の秒
+     * 判定の済んだ音には old を付ける（もう見せない）。まだの音は、止めたところの少し前のものも、これから判定する
+     * 連打は、止めたところ（from）から先だけを数える（くり返し止めても、同じところの点は増えない）
+     */
+    rewind(s) {
+      wait = null;
+      for (const n of singles) if (n.judged) n.old = true; else place(n);
+      for (const r of rolls) if (r.item.s < s) r.from = Math.max(r.from ?? s, s);
     },
     /** 難しさを変えた：曲の from 秒よりあとの、まだの音を、新しい譜面の音に入れ替える。ゲージはそのまま */
     swap(next, from, nextLevel) {
