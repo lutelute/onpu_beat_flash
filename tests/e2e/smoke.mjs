@@ -527,7 +527,23 @@ const saved = async () => { await sleep(300); return page.evaluate((k) => JSON.p
 const DOWN = 0;
 const UP = 1;
 
-await scenario('リズムのカード：Miss のあった型を、結果から開いて 聴く・叩く。1 枚クリアで次へ進み、もどると元の結果。成績と自己ベストは変わらない', async () => {
+/** カードの流れを覗いて、音符の時刻から late 秒あとに Space を押し続ける。window.__reps を入れると、自分の番のはじめのその回数だけ叩く */
+const tapCards = (late = 0) => page.evaluate((wait) => {
+  const hit = new Set();
+  const id = setInterval(() => {
+    if (!document.querySelector('.rc-stage')) return clearInterval(id);
+    const { live, clock, offset } = window.__cards;
+    for (const n of live?.loop.bars.flatMap((b) => b.eng?.notes ?? []) ?? []) {
+      if (hit.has(n) || n.item.rep >= (window.__reps ?? Infinity) || (!wait && n.judged) || clock() - offset < n.t + wait) continue;
+      hit.add(n);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    }
+  }, 4);
+}, late);
+const cardNow = () => page.evaluate(() => ({ id: window.__cards.id, kind: window.__cards.live?.kind, bars: window.__cards.live?.loop.bars.map((b) => b.kind) }));
+const cleared = (n) => waitFor(async () => ((await text('.runbar .progress')) ?? '').startsWith(`できた ${n} /`), 25000);
+
+await scenario('リズムのカード：Miss のあった型を、結果から開いて 聴く・叩く。1 枚クリアして「次へ」で進み、もどると元の結果。成績と自己ベストは変わらない', async () => {
   // 1 問めに型が 2 つ以上ある種を選んで、共有のリンクで開く
   const gs = { level: '2', kinds: ['q'], time: '4', measures: '1', rests: false, ties: false, weak: false };
   let seed = 1000;
@@ -550,26 +566,16 @@ await scenario('リズムのカード：Miss のあった型を、結果から�
   expect(cards >= 2, `カードの数 ${cards}`);
   await page.click('[data-go="listen"]');
   expect(await waitFor(async () => (await text('.tap-status')).startsWith('お手本'), 3000), 'お手本が鳴らない');
-  // カードの流れを覗いて、音符の時刻ちょうどに Space を押す
-  await page.evaluate(() => {
-    const hit = new Set();
-    const id = setInterval(() => {
-      if (!document.querySelector('.rc-stage')) return clearInterval(id);
-      const { live, clock, offset } = window.__cards;
-      for (const n of live?.loop.bars.flatMap((b) => b.eng?.notes ?? []) ?? []) {
-        if (hit.has(n) || n.judged || clock() - offset < n.t) continue;
-        hit.add(n);
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
-      }
-    }, 4);
-  });
+  await tapCards();
   const first = await page.evaluate(() => window.__cards.id);
   await page.click('[data-go="tap"]');
   expect(await waitFor(async () => (await text('.tap-status')) === '数えて…', 2000), '数えが始まらない');
   expect(await waitFor(async () => (await count('.rc-stage.you')) === 1, 8000), '自分の番が来ない');
   expect(await waitFor(async () => (await text('.runbar .progress')) === `できた 1 / ${cards}枚`, 25000), '時刻どおりに叩いてもクリアしない');
   expect((await count('.rc-mini.done')) === 1, 'できた札に印が付かない');
-  expect(await waitFor(() => page.evaluate((id) => window.__cards.id !== id && window.__cards.live?.kind === 'tap', first), 4000), '次のカードが自動で始まらない');
+  await page.click('.rc-next');
+  const second = await cardNow();
+  expect(second.id !== first && second.kind === 'tap', `「次へ」で次のカードが始まらない ${JSON.stringify(second)}`);
   await page.keyboard.press('Escape');
   expect(await waitFor(async () => ((await text('.result-hero')) ?? '').includes('カード練習の結果'), 3000), 'カードの結果が出ない');
   await page.$$eval('.result-actions .btn', (es) => es.find((e) => e.textContent.startsWith('もどる')).click());
@@ -578,6 +584,60 @@ await scenario('リズムのカード：Miss のあった型を、結果から�
   expect(JSON.stringify(after.stats) === JSON.stringify(before.stats), 'カードの練習が成績に入っている');
   expect(JSON.stringify(after.records) === JSON.stringify(before.records), 'カードの練習が自己ベストに入っている');
   expect(JSON.stringify(after.mode) === JSON.stringify(before.mode), 'カードの練習で設定が変わっている');
+});
+
+await scenario('リズムのカード：「自動で次へ」がなしなら、クリアしても同じカードを続け、「次へ」で次のまだのカードが数えから始まる。ありなら自動で移る', async () => {
+  await open('#/game/tap', base({
+    gen: { rhythmPattern: { level: '2', time: '4', measures: '1', rests: false, ties: false, weak: false } },
+    mode: { tap: { bpm: 160, count: 'n4', listen: false, metronome: true, offset: 0 } },
+  }));
+  await page.click('.practice-open');
+  await page.waitForSelector('.rc-stage svg');
+  expect((await toolText('auto')) === 'なし', '「自動で次へ」が、はじめから「あり」になっている');
+  expect((await count('.rc-mini')) >= 3, 'カードが 3 枚より少ない');
+  await tool('listen');
+  await tapCards();
+  const first = (await cardNow()).id;
+  await page.click('[data-go="tap"]');
+  expect(await cleared(1), '時刻どおりに叩いてもクリアしない');
+  expect((await text('.rc-row')).includes('クリア！ 続けても、次へ進んでもよい'), `下の文が違う ${await text('.rc-row')}`);
+  expect((await count('.rc-next.primary')) === 1, '「次へ」が目立つ色にならない');
+  const then = (await cardNow()).bars.length;
+  expect(await waitFor(async () => (await cardNow()).bars?.length >= then + 2, 6000), 'クリアしたあと、続きの小節が来ない');
+  const still = await cardNow();
+  expect(still.id === first && still.kind === 'tap', `クリアしたあと、同じカードが続かない ${JSON.stringify(still)}`);
+
+  await page.keyboard.press('ArrowRight');
+  const second = await cardNow();
+  expect(second.id !== first && second.kind === 'tap', `「次へ」で次のカードが始まらない ${JSON.stringify(second)}`);
+  expect(await waitFor(async () => (await text('.tap-status')) === '数えて…', 2000), '次のカードが、数えから始まらない');
+  expect((await count('.rc-next.primary')) === 0, 'まだのカードで「次へ」が目立つ色のまま');
+
+  await tool('auto');
+  expect((await toolText('auto')) === 'あり', '「自動で次へ」が「あり」にならない');
+  expect(await cleared(2), '2 枚めがクリアしない');
+  expect(await waitFor(async () => { const c = await cardNow(); return c.id !== second.id && c.kind === 'tap'; }, 4000), '「あり」なのに、次のカードが自動で始まらない');
+});
+
+await scenario('リズムのカード：1 回だけ叩いて待つと「続けて 4 回叩きます」と出る。1 枚だけでも、クリアしたら「次へ」で結果へ進める', async () => {
+  await open('#/game/tap', base({
+    stats: { 'rhythm-cell': { e2: { n: 9, ok: 1, ms: 0, msN: 0, conf: {} } } },
+    mode: { tap: { bpm: 120, count: 'n4', listen: false, metronome: true, offset: 0 } },
+  }));
+  await page.click('.practice-open');
+  await page.waitForSelector('.rc-stage svg');
+  expect((await text('.tap-status')) === '「聴く」で確かめて、「叩く」で 4 回続けて練習', `止まっているときの文が違う ${await text('.tap-status')}`);
+  expect((await count('.rc-reps i')) === 4, 'くり返しの丸が 4 つでない');
+  expect(await page.$eval('.rc-next', (e) => e.disabled), '1 枚だけで、クリアしていないのに「次へ」が押せる');
+  await page.evaluate(() => { window.__reps = 1; });
+  await tapCards();
+  await page.click('[data-go="tap"]');
+  expect(await waitFor(async () => (await text('.tap-status')) === 'あなたの番（2 / 4 回め）', 12000), '何回めかが出ない');
+  expect(await waitFor(async () => (await text('.tap-pop')) === '続けて 4 回叩きます', 5000), `1 回だけ叩いたときの知らせが出ない ${await text('.tap-pop')}`);
+  await page.evaluate(() => { window.__reps = Infinity; });
+  expect(await cleared(1), '4 回とも叩いてもクリアしない');
+  await page.click('.rc-next');
+  expect(await waitFor(async () => ((await text('.result-hero')) ?? '').includes('ぜんぶクリア'), 3000), '「次へ」で結果へ進まない');
 });
 
 await scenario('リズムのカード（タイ）：始める前の画面から開けて、またぐカードには小節線がある。タイのある問題を外すと、結果のカードにタイのカードが入る', async () => {
@@ -630,18 +690,7 @@ await scenario('リズムのカード：いつも 60 ミリ秒遅れて叩いて
   const before = await saved();
   await page.click('.practice-open');
   await page.waitForSelector('.rc-stage svg');
-  await page.evaluate(() => {
-    const hit = new Set();
-    const id = setInterval(() => {
-      if (!document.querySelector('.rc-stage')) return clearInterval(id);
-      const { live, clock, offset } = window.__cards;
-      for (const n of live?.loop.bars.flatMap((b) => b.eng?.notes ?? []) ?? []) {
-        if (hit.has(n) || clock() - offset < n.t + 0.06) continue;
-        hit.add(n);
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
-      }
-    }, 4);
-  });
+  await tapCards(0.06);
   await page.click('[data-go="tap"]');
   expect(await waitFor(async () => (await text('.runbar .progress')).startsWith('できた 1 /'), 25000), '同じだけ遅れて叩くとクリアしない');
   await page.keyboard.press('Escape');
