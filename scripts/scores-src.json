@@ -1,0 +1,973 @@
+[
+ {
+  "id": "swanlake",
+  "file": "swanlake.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5969235",
+  "lic": "CC0",
+  "t": "Swan Lake Op. 20 (Act II X/XIV. Scéne)-Pyotr Ilyich Tchaikovsky"
+ },
+ {
+  "id": "gymnopedie",
+  "file": "gymnopedie.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/SatieE/gymnopedie_1/",
+  "lic": "パブリックドメイン"
+ },
+ {
+  "id": "kanpai",
+  "file": "kanpai.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/VerdiG/Traviata_02/",
+  "lic": "パブリックドメイン",
+  "max": 170,
+  "len": 130
+ },
+ {
+  "id": "farandole",
+  "file": "farandole.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5857658",
+  "lic": "CC0",
+  "t": "L'Arlésienne"
+ },
+ {
+  "id": "brahms-komori",
+  "file": "brahms-komori.mid",
+  "src": "OpenScore Lieder",
+  "url": "https://github.com/OpenScore/Lieder",
+  "lic": "CC0",
+  "solo": {
+   "Singst": "violin"
+  }
+ },
+ {
+  "id": "serenade",
+  "file": "serenade.mid",
+  "src": "OpenScore Lieder",
+  "url": "https://github.com/OpenScore/Lieder",
+  "lic": "CC0",
+  "solo": {
+   "Voice": "violin"
+  },
+  "len": 150
+ },
+ {
+  "id": "onnagokoro",
+  "file": "onnagokoro.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5664313",
+  "lic": "CC0",
+  "t": "La donna è mobile (from Rigoletto)",
+  "solo": {
+   "Duca": "clarinet"
+  }
+ },
+ {
+  "id": "jeteveux",
+  "file": "jeteveux.mid",
+  "src": "OpenScore Lieder",
+  "url": "https://github.com/OpenScore/Lieder",
+  "lic": "CC0",
+  "solo": {
+   "Voice|Chant|Sing": "violin"
+  },
+  "len": 150
+ },
+ {
+  "id": "bodaiju",
+  "file": "bodaiju.mid",
+  "src": "OpenScore Lieder",
+  "url": "https://github.com/OpenScore/Lieder",
+  "lic": "CC0",
+  "solo": {
+   "Singst": "cello"
+  },
+  "len": 150
+ },
+ {
+  "id": "nobara",
+  "file": "nobara.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/SchubertF/D257/SchubertF-D257-Heidenroeslein/",
+  "lic": "パブリックドメイン",
+  "solo": {
+   ".*(voice|sing|mel|vocal)": "violin"
+  }
+ },
+ {
+  "id": "masu",
+  "file": "masu.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/SchubertF/D550/forelle/",
+  "lic": "パブリックドメイン",
+  "solo": {
+   ".*(voice|sing|mel|vocal)": "clarinet"
+  }
+ },
+ {
+  "id": "donau",
+  "file": "donau.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/114435",
+  "lic": "CC0",
+  "t": "On the Beautiful Blue Danube (Piano solo)",
+  "from": "theme",
+  "len": 150
+ },
+ {
+  "id": "traumerei",
+  "file": "traumerei.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/SchumannR/O15/SchumannOp15No07/",
+  "lic": "パブリックドメイン"
+ },
+ {
+  "id": "sym40",
+  "file": "sym40.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/3291171",
+  "lic": "CC0",
+  "t": "Mozart: Symphony No. 40 in G Minor K. 550: I. Molto Allegro",
+  "len": 125
+ },
+ {
+  "id": "barcarolle",
+  "file": "barcarolle.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5481954",
+  "lic": "CC0",
+  "t": "BARCAROLLE"
+ },
+ {
+  "id": "canon",
+  "file": "canon.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1632191",
+  "lic": "CC0",
+  "t": "Canon In D Major P.37 Pachelbel",
+  "len": 150
+ },
+ {
+  "id": "carmen",
+  "file": "carmen.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1251626",
+  "lic": "パブリックドメイン",
+  "t": "Carmen"
+ },
+ {
+  "id": "toreador",
+  "file": "toreador.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/84845",
+  "lic": "パブリックドメイン",
+  "t": "Canción del Toreador"
+ },
+ {
+  "id": "habanera",
+  "file": "habanera.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1832781",
+  "lic": "パブリックドメイン",
+  "t": "Habanera",
+  "solo": {
+   "Carmen": "clarinet"
+  },
+  "max": 210
+ },
+ {
+  "id": "minute",
+  "file": "minute.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/ChopinFF/O64/chopin_valse_op64_no1/",
+  "lic": "パブリックドメイン"
+ },
+ {
+  "id": "turk-mozart",
+  "file": "turk-mozart.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/MozartWA/KV331/KV331_3_RondoAllaTurca/",
+  "lic": "パブリックドメイン",
+  "len": 130
+ },
+ {
+  "id": "spring",
+  "file": "spring.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/VivaldiA/O8/spring/",
+  "lic": "CC BY-SA 3.0",
+  "solo": {
+   "principale|solo": "violin"
+  },
+  "maker": "匿名"
+ },
+ {
+  "id": "aria-g",
+  "file": "aria-g.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV1068/bach-air/",
+  "lic": "CC BY-SA 3.0",
+  "len": 150,
+  "maker": "jeff covey"
+ },
+ {
+  "id": "wakare",
+  "file": "wakare.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6075555",
+  "lic": "CC0",
+  "t": "Frédéric Chopin: Étude in E major Op.10 No.3 Tristesse",
+  "len": 130
+ },
+ {
+  "id": "yume3",
+  "file": "yume3.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1578986",
+  "lic": "CC0",
+  "t": "Liebesträume No. 3",
+  "len": 150
+ },
+ {
+  "id": "shuyo",
+  "file": "shuyo.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/3804286",
+  "lic": "パブリックドメイン",
+  "t": "Jesu bleibet meine Freude"
+ },
+ {
+  "id": "washington",
+  "file": "washington.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/SousaJP/sousa_washington_post/",
+  "lic": "CC BY-SA 3.0",
+  "maker": "Renato Biolcati Rinaldi"
+ },
+ {
+  "id": "k545",
+  "file": "k545.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/110272",
+  "lic": "CC0",
+  "t": "Piano Sonata No. 16 (K 545) Allegro by W.A. Mozart"
+ },
+ {
+  "id": "nocturne",
+  "file": "nocturne.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5575313",
+  "lic": "CC0",
+  "t": "Nocturne (F.ChopinOp.9. No.2)",
+  "len": 130
+ },
+ {
+  "id": "morning",
+  "file": "morning.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5842106",
+  "lic": "CC0",
+  "t": "Peer Gynt - Morning Mood",
+  "solo": {
+   "sax": "flute"
+  },
+  "len": 130,
+  "max": 150
+ },
+ {
+  "id": "radetzky",
+  "file": "radetzky.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/153800",
+  "lic": "CC0",
+  "t": "Radetzky March"
+ },
+ {
+  "id": "entertainer",
+  "file": "entertainer.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/JoplinS/entertainer/",
+  "lic": "パブリックドメイン",
+  "len": 130
+ },
+ {
+  "id": "mapleleaf",
+  "file": "mapleleaf.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/JoplinS/maple/",
+  "lic": "パブリックドメイン"
+ },
+ {
+  "id": "mountainking",
+  "file": "mountainking.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6333927",
+  "lic": "CC0",
+  "t": "In der Halle des Bergkönigs"
+ },
+ {
+  "id": "weddingmarch",
+  "file": "weddingmarch.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6335457",
+  "lic": "CC0",
+  "t": "Wedding March (Mendelssohn) [Organ]",
+  "len": 130
+ },
+ {
+  "id": "elise",
+  "file": "elise.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/WoO59/fur_Elise_WoO59/",
+  "lic": "パブリックドメイン"
+ },
+ {
+  "id": "pathetique",
+  "file": "pathetique.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O13/pathetique-2/",
+  "lic": "パブリックドメイン",
+  "len": 130
+ },
+ {
+  "id": "farmer",
+  "file": "farmer.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5843892",
+  "lic": "CC0",
+  "t": "The Happy Farmer by Robert Schumann for Violin and Piano"
+ },
+ {
+  "id": "unmei",
+  "file": "unmei.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6320597",
+  "lic": "CC0",
+  "t": "5th Symphony - 1st Movement",
+  "len": 100
+ },
+ {
+  "id": "bridal",
+  "file": "bridal.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/43724",
+  "lic": "CC0",
+  "t": "Treulich Geführt (Bridal Chorus from Lohengrin)",
+  "len": 120,
+  "max": 190
+ },
+ {
+  "id": "williamtell",
+  "file": "williamtell.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/2522981",
+  "lic": "CC0",
+  "t": "William Tell Overture",
+  "from": 225,
+  "len": 130
+ },
+ {
+  "id": "gaisen",
+  "file": "gaisen.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6031714",
+  "lic": "CC0",
+  "t": "Gloria all'Egitto ad Iside (Triumphal March from Aïda)",
+  "from": "theme",
+  "len": 130
+ },
+ {
+  "id": "turk-beethoven",
+  "file": "turk-beethoven.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5890181",
+  "lic": "CC0",
+  "t": "Turkish March - Beethoven (Arr. by Anton Rubistein)"
+ },
+ {
+  "id": "ieji",
+  "file": "ieji.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1509871",
+  "lic": "パブリックドメイン",
+  "t": "Symphony 9 in E minor Op. 95 From the New World Movement 2 (Antonin Dvorak)",
+  "len": 160,
+  "from": 4
+ },
+ {
+  "id": "jupiter",
+  "file": "jupiter.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/HolstGT/Thaxted/",
+  "lic": "パブリックドメイン"
+ },
+ {
+  "id": "nobara-werner",
+  "file": "nobara-werner.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/WernerH/Heidenroeslein/",
+  "lic": "CC BY 4.0",
+  "maker": "Klaus Rettinghaus"
+ },
+ {
+  "id": "tengoku",
+  "file": "tengoku.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5262237",
+  "lic": "CC0",
+  "t": "Cancan - Offenbach"
+ },
+ {
+  "id": "salut",
+  "file": "salut.mid",
+  "src": "PDMX",
+  "url": "https://github.com/NobiDevs/keyframe-library",
+  "lic": "CC0 またはパブリックドメイン"
+ },
+ {
+  "id": "joy",
+  "file": "joy.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5942325",
+  "lic": "CC0",
+  "t": "Symphony No. 9 IV: Presto - Allegro assai: Ode to Joy (Finale)",
+  "from": 95,
+  "to": 211,
+  "fade": 2.5
+ },
+ {
+  "id": "nacht",
+  "file": "nacht.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/2225101",
+  "lic": "CC0",
+  "t": "Eine Kleine Nachtmusik K.525 1.mvt Allegro",
+  "len": 120
+ },
+ {
+  "id": "minuet",
+  "file": "minuet.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6293498",
+  "lic": "CC0",
+  "t": "Minuets in G Major and G Minor"
+ },
+ {
+  "id": "trepak",
+  "file": "trepak.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5901395",
+  "lic": "CC0",
+  "t": "Nutcracker Suite - Trepak",
+  "new": {
+   "title": "トレパーク（くるみ割り人形）",
+   "yomi": "とれぱーく",
+   "by": "チャイコフスキー（1892年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "sugarplum",
+  "file": "sugarplum.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/4667306",
+  "lic": "CC0",
+  "t": "Dance of the Sugar Plum Fairy (ÐÐÐ½ÐµÑ ÑÐµÐ ÐÑÐÐÐµ)",
+  "new": {
+   "title": "金平糖の踊り（くるみ割り人形）",
+   "yomi": "こんぺいとうのおどり",
+   "by": "チャイコフスキー（1892年）",
+   "genre": "C",
+   "feel": "hop"
+  }
+ },
+ {
+  "id": "flowers",
+  "file": "flowers.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1460071",
+  "lic": "CC0",
+  "t": "Tchaikovsky Waltz of the Flowers from The Nutcracker (Piano 4 hands)",
+  "len": 150,
+  "new": {
+   "title": "花のワルツ（くるみ割り人形）",
+   "yomi": "はなのわるつ",
+   "by": "チャイコフスキー（1892年）",
+   "genre": "C",
+   "feel": "waltz"
+  }
+ },
+ {
+  "id": "hungarian5",
+  "file": "hungarian5.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/2706286",
+  "lic": "CC0",
+  "t": "Hungarian Dances No. 5 YG",
+  "new": {
+   "title": "ハンガリー舞曲 第5番",
+   "yomi": "はんがりーぶきょくだい5ばん",
+   "by": "ブラームス（1869年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "beet7-2",
+  "file": "beet7-2.mid",
+  "src": "Hauptstimme (OpenScore)",
+  "url": "https://github.com/MarkGotham/Hauptstimme",
+  "lic": "CC0",
+  "len": 150,
+  "bpm": 72,
+  "new": {
+   "title": "交響曲 第7番 第2楽章",
+   "yomi": "こうきょうきょくだい7ばんだい2がくしょう",
+   "by": "ベートーベン（1812年）",
+   "genre": "C",
+   "feel": "march"
+  }
+ },
+ {
+  "id": "denen",
+  "file": "denen.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1172761",
+  "lic": "CC0",
+  "t": "Opus 68a Symphony VI Sinfonia Pastorale - The First Movement",
+  "len": 140,
+  "new": {
+   "title": "交響曲 第6番「田園」",
+   "yomi": "こうきょうきょくだい6ばんでんえん",
+   "by": "ベートーベン（1808年）",
+   "genre": "C",
+   "feel": "flow"
+  }
+ },
+ {
+  "id": "moonlight1",
+  "file": "moonlight1.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O27/moonlight/",
+  "lic": "CC BY-SA 2.5",
+  "len": 130,
+  "new": {
+   "title": "月光 第1楽章",
+   "yomi": "げっこうだい1がくしょう",
+   "by": "ベートーベン（1801年）",
+   "genre": "C",
+   "feel": "slow"
+  },
+  "maker": "Mutopia Project の協力者"
+ },
+ {
+  "id": "moonlight3",
+  "file": "moonlight3.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O27/moonlight/",
+  "lic": "CC BY-SA 2.5",
+  "len": 110,
+  "bpm": 160,
+  "new": {
+   "title": "月光 第3楽章",
+   "yomi": "げっこうだい3がくしょう",
+   "by": "ベートーベン（1801年）",
+   "genre": "C",
+   "feel": "dance"
+  },
+  "maker": "Mutopia Project の協力者"
+ },
+ {
+  "id": "toccata",
+  "file": "toccata.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV565/ToccataFugue/",
+  "lic": "パブリックドメイン",
+  "len": 150,
+  "new": {
+   "title": "トッカータとフーガ ニ短調",
+   "yomi": "とっかーたとふーがにたんちょう",
+   "by": "バッハ（1704年ごろ）",
+   "genre": "C",
+   "feel": "grand"
+  }
+ },
+ {
+  "id": "brand3",
+  "file": "brand3.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/4927174",
+  "lic": "CC0",
+  "t": "Bach - Brandenburg Concerto No. 3",
+  "len": 130,
+  "new": {
+   "title": "ブランデンブルク協奏曲 第3番",
+   "yomi": "ぶらんでんぶるくきょうそうきょくだい3ばん",
+   "by": "バッハ（1721年）",
+   "genre": "C",
+   "feel": "flow"
+  }
+ },
+ {
+  "id": "winter",
+  "file": "winter.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/VivaldiA/O8/winter/",
+  "lic": "CC BY-SA 3.0",
+  "solo": {
+   "principale|solo": "violin"
+  },
+  "new": {
+   "title": "「四季」より 冬",
+   "yomi": "しきよりふゆ",
+   "by": "ヴィヴァルディ（1725年）",
+   "genre": "C",
+   "feel": "grand"
+  },
+  "maker": "匿名"
+ },
+ {
+  "id": "summer3",
+  "file": "summer3.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5573287",
+  "lic": "CC0",
+  "t": "Vivaldi - The Four Seasons - Summer 3rd movement",
+  "new": {
+   "title": "「四季」より 夏 第3楽章",
+   "yomi": "しきよりなつだい3がくしょう",
+   "by": "ヴィヴァルディ（1725年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "hallelujah",
+  "file": "hallelujah.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1527131",
+  "lic": "CC0",
+  "t": "Messiah No.44: Hallelujah",
+  "max": 215,
+  "new": {
+   "title": "ハレルヤ・コーラス",
+   "yomi": "はれるやこーらす",
+   "by": "ヘンデル（1741年）",
+   "genre": "C",
+   "feel": "grand"
+  }
+ },
+ {
+  "id": "lacrimosa",
+  "file": "lacrimosa.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5520570",
+  "lic": "CC0",
+  "t": "Requiem i d-moll 8. Sequentia: Lacrimosa",
+  "len": 150,
+  "new": {
+   "title": "ラクリモーサ（レクイエム）",
+   "yomi": "らくりもーさ",
+   "by": "モーツァルト（1791年）",
+   "genre": "C",
+   "feel": "sway"
+  }
+ },
+ {
+  "id": "diesirae",
+  "file": "diesirae.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/2733156",
+  "lic": "CC0",
+  "t": "Mozart: Requiem - III. Dies Irae",
+  "new": {
+   "title": "怒りの日（レクイエム）",
+   "yomi": "いかりのひ",
+   "by": "モーツァルト（1791年）",
+   "genre": "C",
+   "feel": "grand"
+  }
+ },
+ {
+  "id": "figaro",
+  "file": "figaro.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6288887",
+  "lic": "CC0",
+  "t": "Marriage of Figaro Overture",
+  "len": 140,
+  "new": {
+   "title": "「フィガロの結婚」序曲",
+   "yomi": "ふぃがろのけっこんじょきょく",
+   "by": "モーツァルト（1786年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "promenade",
+  "file": "promenade.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6160938",
+  "lic": "CC0",
+  "t": "Promenade",
+  "new": {
+   "title": "プロムナード（展覧会の絵）",
+   "yomi": "ぷろむなーど",
+   "by": "ムソルグスキー（1874年）",
+   "genre": "C",
+   "feel": "grand"
+  }
+ },
+ {
+  "id": "anitra",
+  "file": "anitra.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/147716",
+  "lic": "CC0",
+  "t": "Grieg Anitra's Dance (Piano solo)",
+  "max": 210,
+  "new": {
+   "title": "アニトラの踊り（ペール・ギュント）",
+   "yomi": "あにとらのおどり",
+   "by": "グリーグ（1875年）",
+   "genre": "C",
+   "feel": "waltz"
+  }
+ },
+ {
+  "id": "thunder",
+  "file": "thunder.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/StraussJJ/O324/blitz/",
+  "lic": "パブリックドメイン",
+  "bpm": 152,
+  "new": {
+   "title": "雷鳴と稲妻",
+   "yomi": "らいめいといなずま",
+   "by": "ヨハン・シュトラウス2世（1868年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "pizzicato",
+  "file": "pizzicato.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/3756771",
+  "lic": "パブリックドメイン",
+  "t": "Pizzicato Polka",
+  "new": {
+   "title": "ピチカート・ポルカ",
+   "yomi": "ぴちかーとぽるか",
+   "by": "ヨハン＆ヨーゼフ・シュトラウス（1869年）",
+   "genre": "C",
+   "feel": "hop"
+  }
+ },
+ {
+  "id": "campanella",
+  "file": "campanella.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5570847",
+  "lic": "CC0",
+  "t": "La Campanella Liszt",
+  "len": 150,
+  "new": {
+   "title": "ラ・カンパネラ",
+   "yomi": "らかんぱねら",
+   "by": "リスト（1851年）",
+   "genre": "C",
+   "feel": "flow"
+  }
+ },
+ {
+  "id": "hungrhap2",
+  "file": "hungrhap2.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6401484",
+  "lic": "CC0",
+  "t": "Hungarian Rhapsody No.2",
+  "len": 150,
+  "new": {
+   "title": "ハンガリー狂詩曲 第2番",
+   "yomi": "はんがりーきょうしきょくだい2ばん",
+   "by": "リスト（1847年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "kakumei",
+  "file": "kakumei.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6275940",
+  "lic": "CC0",
+  "t": "Revolutionary Etude",
+  "new": {
+   "title": "革命のエチュード",
+   "yomi": "かくめいのえちゅーど",
+   "by": "ショパン（1831年）",
+   "genre": "C",
+   "feel": "grand"
+  }
+ },
+ {
+  "id": "eiyu",
+  "file": "eiyu.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/1800506",
+  "lic": "CC0",
+  "t": "F. Chopin Polonaise in A-flat major Op. 53. Heroic",
+  "len": 150,
+  "new": {
+   "title": "英雄ポロネーズ",
+   "yomi": "えいゆうぽろねーず",
+   "by": "ショパン（1842年）",
+   "genre": "C",
+   "feel": "grand"
+  }
+ },
+ {
+  "id": "genso",
+  "file": "genso.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/4997558",
+  "lic": "CC0",
+  "t": "Fantasie Impromptu (F.Chopin. Op.66.)",
+  "len": 130,
+  "new": {
+   "title": "幻想即興曲",
+   "yomi": "げんそうそっきょうきょく",
+   "by": "ショパン（1834年ごろ）",
+   "genre": "C",
+   "feel": "flow"
+  }
+ },
+ {
+  "id": "hanayaka",
+  "file": "hanayaka.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5833250",
+  "lic": "CC0",
+  "t": "Grande Valse Brillante Op. 18 Analysis",
+  "len": 140,
+  "new": {
+   "title": "華麗なる大円舞曲",
+   "yomi": "かれいなるだいえんぶきょく",
+   "by": "ショパン（1833年）",
+   "genre": "C",
+   "feel": "waltz"
+  }
+ },
+ {
+  "id": "barber",
+  "file": "barber.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/2540876",
+  "lic": "CC0",
+  "t": "The Barber of Seville Overture",
+  "len": 150,
+  "from": 24,
+  "new": {
+   "title": "「セビリアの理髪師」序曲",
+   "yomi": "せびりあのりはつしじょきょく",
+   "by": "ロッシーニ（1816年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "valkyrie",
+  "file": "valkyrie.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5081082",
+  "lic": "CC0",
+  "t": "Wagner - Ride of the Valkryies from Akt 3 of Die Walkure. WWV 86B. [Professional production full score.] Unfinished.",
+  "new": {
+   "title": "ワルキューレの騎行",
+   "yomi": "わるきゅーれのきこう",
+   "by": "ワーグナー（1856年）",
+   "genre": "C",
+   "feel": "grand"
+  }
+ },
+ {
+  "id": "mikansei",
+  "file": "mikansei.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/5126660",
+  "lic": "CC0",
+  "t": "Schubert - Symphony No.8. Mvt.1. D.759. {Professional production full score.} Unfinished.",
+  "len": 150,
+  "new": {
+   "title": "交響曲「未完成」",
+   "yomi": "こうきょうきょくみかんせい",
+   "by": "シューベルト（1822年）",
+   "genre": "C",
+   "feel": "sway"
+  }
+ },
+ {
+  "id": "slavonic",
+  "file": "slavonic.mid",
+  "src": "PDMX",
+  "url": "https://musescore.com/score/6353246",
+  "lic": "CC0",
+  "t": "Slavonic Dances Op.72 No.1",
+  "len": 150,
+  "max": 150,
+  "new": {
+   "title": "スラヴ舞曲 第9番",
+   "yomi": "すらぶぶきょくだい9ばん",
+   "by": "ドヴォルザーク（1886年）",
+   "genre": "C",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "stars",
+  "file": "stars.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/SousaJP/TheStarsAndStripesForever/",
+  "lic": "パブリックドメイン",
+  "new": {
+   "title": "星条旗よ永遠なれ",
+   "yomi": "せいじょうきよえいえんなれ",
+   "by": "スーザ（1896年）",
+   "genre": "M",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "libertybell",
+  "file": "libertybell.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/SousaJP/TheLibertyBell/",
+  "lic": "パブリックドメイン",
+  "new": {
+   "title": "自由の鐘",
+   "yomi": "じゆうのかね",
+   "by": "スーザ（1893年）",
+   "genre": "M",
+   "feel": "dance"
+  }
+ },
+ {
+  "id": "clair",
+  "file": "clair.mid",
+  "src": "Mutopia Project",
+  "url": "https://www.mutopiaproject.org/ftp/DebussyC/L75/debussy_Ste_Bergamesq_Clair/",
+  "lic": "パブリックドメイン",
+  "len": 150,
+  "new": {
+   "title": "月の光",
+   "yomi": "つきのひかり",
+   "by": "ドビュッシー（1905年）",
+   "genre": "C",
+   "feel": "slow"
+  }
+ }
+]
